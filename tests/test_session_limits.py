@@ -1,0 +1,205 @@
+"""Offline tests for the worker's fixed session safety limits."""
+
+import pytest
+
+from pyclashbot.bot import fight, war
+from pyclashbot.bot import worker as worker_module
+from pyclashbot.bot.session_limits import (
+    BATTLE_LIMIT_REASON,
+    SESSION_BATTLE_LIMIT,
+    SESSION_DURATION_LIMIT_SECONDS,
+    TIME_LIMIT_REASON,
+    get_session_limit_reason,
+)
+from pyclashbot.utils.logger import Logger, ProcessLogger
+
+
+class _RecordingLogger(ProcessLogger):
+    def __init__(self) -> None:
+        super().__init__(stats_queue=None, timed=False)
+        self.statuses: list[str] = []
+
+    def change_status(self, status: str) -> None:
+        self.statuses.append(status)
+        super().change_status(status)
+
+
+class _ShutdownEvent:
+    def __init__(self, is_set: bool = False) -> None:
+        self._is_set = is_set
+
+    def is_set(self) -> bool:
+        return self._is_set
+
+
+class _ClickingEmulator:
+    def click(self, _x: int, _y: int) -> None:
+        pass
+
+
+def _worker(event: _ShutdownEvent) -> worker_module.WorkerProcess:
+    worker = worker_module.WorkerProcess.__new__(worker_module.WorkerProcess)
+    worker.shutdown_event = event
+    return worker
+
+
+def test_session_limit_reason_is_none_below_both_boundaries() -> None:
+    assert (
+        get_session_limit_reason(
+            elapsed_seconds=SESSION_DURATION_LIMIT_SECONDS - 0.001,
+            completed_battles=SESSION_BATTLE_LIMIT - 1,
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("elapsed_seconds", "completed_battles", "expected"),
+    [
+        (SESSION_DURATION_LIMIT_SECONDS, 0, TIME_LIMIT_REASON),
+        (0, SESSION_BATTLE_LIMIT, BATTLE_LIMIT_REASON),
+        (SESSION_DURATION_LIMIT_SECONDS, SESSION_BATTLE_LIMIT, TIME_LIMIT_REASON),
+    ],
+)
+def test_session_limit_reason_stops_at_exact_boundary_and_time_wins_a_tie(
+    elapsed_seconds: float,
+    completed_battles: int,
+    expected: str,
+) -> None:
+    assert (
+        get_session_limit_reason(
+            elapsed_seconds=elapsed_seconds,
+            completed_battles=completed_battles,
+        )
+        == expected
+    )
+
+
+def test_logger_tracks_one_authoritative_completed_battle_counter() -> None:
+    logger = Logger(stats=None, timed=False)
+
+    logger.add_completed_battle()
+
+    assert logger.completed_battles == 1
+    assert logger.get_stats()["completed_battles"] == 1
+
+
+@pytest.mark.parametrize("mode", ["Classic 1v1", "Trophy Road", "Classic 2v2"])
+def test_successful_standard_battle_increments_completed_counter_once(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    logger = Logger(stats=None, timed=False)
+    monkeypatch.setattr(fight, "wait_for_battle_start", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(fight, "_fight_loop", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(fight.time, "sleep", lambda _seconds: None)
+
+    assert fight.do_fight_state(object(), logger, False, mode) is True
+    assert logger.completed_battles == 1
+
+
+def test_failed_standard_battle_does_not_increment_completed_counter(monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = Logger(stats=None, timed=False)
+    monkeypatch.setattr(fight, "wait_for_battle_start", lambda *_args, **_kwargs: False)
+
+    assert fight.do_fight_state(object(), logger, False, "Classic 1v1") is False
+    assert logger.completed_battles == 0
+
+
+def _stub_war_flow(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    can_battle: bool,
+    return_to_main: bool = True,
+) -> None:
+    monkeypatch.setattr(war, "check_if_on_clash_main_menu", lambda _emulator: return_to_main)
+    monkeypatch.setattr(war, "check_if_on_war", lambda _emulator: True)
+    monkeypatch.setattr(war, "navigate_main_page", lambda *_args: True)
+    monkeypatch.setattr(war, "_ensure_all_war_decks", lambda *_args: None)
+    monkeypatch.setattr(war, "_find_and_click_war_battle_icon", lambda *_args: True)
+    monkeypatch.setattr(war, "check_if_can_war_battle", lambda _emulator: can_battle)
+    monkeypatch.setattr(war, "wait_for_battle_start", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(war, "war_battle_loop", lambda *_args: True)
+    monkeypatch.setattr(war, "_dismiss_war_post_battle", lambda *_args: True)
+    monkeypatch.setattr(war.time, "sleep", lambda _seconds: None)
+
+
+def test_completed_war_battle_increments_counter_after_returning_to_main(monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = Logger(stats=None, timed=False)
+    _stub_war_flow(monkeypatch, can_battle=True)
+
+    assert war.war_state(_ClickingEmulator(), logger) is True
+    assert logger.completed_battles == 1
+
+
+def test_no_war_available_visit_does_not_increment_counter(monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = Logger(stats=None, timed=False)
+    _stub_war_flow(monkeypatch, can_battle=False)
+
+    assert war.war_state(_ClickingEmulator(), logger) is True
+    assert logger.completed_battles == 0
+
+
+def test_completed_war_battle_without_main_menu_return_does_not_increment_counter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    logger = Logger(stats=None, timed=False)
+    main_menu_checks = iter((True, False))
+    _stub_war_flow(monkeypatch, can_battle=True)
+    monkeypatch.setattr(war, "check_if_on_clash_main_menu", lambda _emulator: next(main_menu_checks))
+
+    assert war.war_state(_ClickingEmulator(), logger) is False
+    assert logger.completed_battles == 0
+
+
+def test_worker_uses_startup_baseline_across_restart_and_exits_at_tenth_battle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    logger = _RecordingLogger()
+    for _ in range(7):
+        logger.add_completed_battle()
+    calls = 0
+
+    def fake_state_tree(*_args: object) -> str:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            return "restart"
+        logger.add_completed_battle()
+        return "start"
+
+    monkeypatch.setattr(worker_module, "state_tree", fake_state_tree)
+    monkeypatch.setattr(worker_module.time, "monotonic", lambda: 0.0)
+
+    result = _worker(_ShutdownEvent())._run_bot_loop(object(), {}, logger)
+
+    assert result == BATTLE_LIMIT_REASON
+    assert calls == 11
+    assert logger.completed_battles == 17
+    assert logger.statuses[-1] == BATTLE_LIMIT_REASON
+
+
+def test_worker_exits_at_duration_limit_with_visible_reason(monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = _RecordingLogger()
+    monotonic_values = iter((100.0, 100.0 + SESSION_DURATION_LIMIT_SECONDS))
+    monkeypatch.setattr(worker_module.time, "monotonic", lambda: next(monotonic_values))
+    monkeypatch.setattr(worker_module, "state_tree", lambda *_args: "start")
+
+    result = _worker(_ShutdownEvent())._run_bot_loop(object(), {}, logger)
+
+    assert result == TIME_LIMIT_REASON
+    assert logger.statuses[-1] == TIME_LIMIT_REASON
+
+
+def test_worker_preserves_manual_shutdown_without_running_a_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = _RecordingLogger()
+
+    def fail_if_called(*_args: object) -> str:
+        pytest.fail("state_tree must not run after manual shutdown")
+
+    monkeypatch.setattr(worker_module, "state_tree", fail_if_called)
+
+    result = _worker(_ShutdownEvent(is_set=True))._run_bot_loop(object(), {}, logger)
+
+    assert result is None
+    assert logger.statuses == []

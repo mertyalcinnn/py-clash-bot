@@ -142,6 +142,7 @@ class Logger:
         self.trophy_road_1v1_fights = 0
         self.cards_played = 0
         self.war_fights = 0
+        self.completed_battles = 0
         self.card_randomizations = 0
         self.card_cycles = 0
         self.winrate: str = "0%"
@@ -211,6 +212,7 @@ class Logger:
                 "classic_1v1_fights": self.classic_1v1_fights,
                 "classic_2v2_fights": self.classic_2v2_fights,
                 "trophy_road_1v1_fights": self.trophy_road_1v1_fights,
+                "completed_battles": self.completed_battles,
                 "winrate": self.winrate,
                 "current_win_streak": self.current_win_streak,
                 "best_win_streak": self.best_win_streak,
@@ -421,6 +423,11 @@ class Logger:
     def add_war_fight(self) -> None:
         """Add card played to log"""
         self.war_fights += 1
+
+    @_updates_gui
+    def add_completed_battle(self) -> None:
+        """Count one battle that reached its authoritative success boundary."""
+        self.completed_battles += 1
 
     @_updates_gui
     def add_card_played(self) -> None:

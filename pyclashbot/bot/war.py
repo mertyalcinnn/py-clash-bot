@@ -255,4 +255,8 @@ def war_state(emulator, logger) -> bool:
         return False
     time.sleep(1)
     logger.log("Verifying back on main menu")
-    return check_if_on_clash_main_menu(emulator)
+    if not check_if_on_clash_main_menu(emulator):
+        return False
+
+    logger.add_completed_battle()
+    return True

@@ -1,8 +1,10 @@
+import time
 import traceback
 from multiprocessing import Process, Queue
 from multiprocessing.synchronize import Event
 from typing import Any, Protocol
 
+from pyclashbot.bot.session_limits import get_session_limit_reason
 from pyclashbot.bot.states import StateHistory, StateOrder, state_tree
 from pyclashbot.emulators import EmulatorType, get_emulator_registry
 from pyclashbot.emulators.base import EmulatorNotReadyError
@@ -90,17 +92,22 @@ class WorkerProcess(Process):
             logger.change_status(f"Failed to start {emulator_selection}. Verify its installation!")
             return None
 
-    def _run_bot_loop(self, emulator, jobs: dict[str, Any], logger: ProcessLogger) -> None:
+    def _run_bot_loop(self, emulator, jobs: dict[str, Any], logger: ProcessLogger) -> str | None:
         """Run the main bot state loop."""
         state = "start"
         state_history = StateHistory(logger)
         state_order = StateOrder()
         consecutive_restarts = 0
         max_consecutive_restarts = 5
+        session_started_at = time.monotonic()
+        completed_battles_at_start = logger.completed_battles
 
         while not self.shutdown_event.is_set():
             try:
                 new_state = state_tree(emulator, logger, state, jobs, state_history, state_order)
+
+                if self.shutdown_event.is_set():
+                    return None
 
                 # Check for restart loops
                 if new_state == "restart":
@@ -123,6 +130,14 @@ class WorkerProcess(Process):
 
                 state = new_state
 
+                limit_reason = get_session_limit_reason(
+                    elapsed_seconds=time.monotonic() - session_started_at,
+                    completed_battles=logger.completed_battles - completed_battles_at_start,
+                )
+                if limit_reason is not None:
+                    logger.change_status(limit_reason)
+                    return limit_reason
+
             except Exception as e:
                 logger.error(f"Exception in state_tree: {e}")
                 logger.log(f"Current state was: {state}")
@@ -140,6 +155,8 @@ class WorkerProcess(Process):
             # Note: Pause functionality removed in multiprocessing version
             # If pause is needed, use a separate mp.Event
 
+        return None
+
     def run(self) -> None:
         """Main worker process execution."""
         print("WorkerProcess run()...")
@@ -147,18 +164,20 @@ class WorkerProcess(Process):
 
         # Create logger that sends stats through queue
         logger = ProcessLogger(self.stats_queue)
+        limit_reason: str | None = None
 
         try:
             emulator = self._setup_emulator(self.jobs, logger)
             if emulator is None:
                 return
 
-            self._run_bot_loop(emulator, self.jobs, logger)
+            limit_reason = self._run_bot_loop(emulator, self.jobs, logger)
         except Exception as err:
             logger.error(str(err))
             traceback.print_exc()
         finally:
-            logger.change_status("Bot stopped")
+            if limit_reason is None:
+                logger.change_status("Bot stopped")
 
 
 class _StoppableProcess(Protocol):

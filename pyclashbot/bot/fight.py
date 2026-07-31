@@ -118,6 +118,8 @@ def do_fight_state(
             logger.increment_classic_2v2_fights()
 
     time.sleep(10)
+    if fight_mode_chosen in ["Classic 1v1", "Trophy Road", "Classic 2v2"]:
+        logger.add_completed_battle()
     return True
 
 

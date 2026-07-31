@@ -3,8 +3,7 @@ from typing import cast
 import pytest
 
 from pyclashbot import __main__ as app
-from pyclashbot.bot import fight
-from pyclashbot.bot import states
+from pyclashbot.bot import fight, states
 from pyclashbot.interface import config, ui
 from pyclashbot.interface.enums import UIField
 from pyclashbot.utils.logger import Logger
