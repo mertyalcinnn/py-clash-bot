@@ -198,6 +198,12 @@ JOBS = [
         tooltip="Play cards at random positions during battles instead of using the default strategy.",
     ),
     JobConfig(
+        UIField.ALLOW_BATTLE_EMOTES_TOGGLE,
+        "Allow battle emotes",
+        default=False,
+        tooltip="Allow at most one automatic emote during each battle.",
+    ),
+    JobConfig(
         UIField.DISABLE_WIN_TRACK_TOGGLE,
         "📊 Win/loss tracking",
         default=False,

@@ -1,0 +1,146 @@
+from typing import cast
+
+import pytest
+
+from pyclashbot import __main__ as app
+from pyclashbot.bot import fight
+from pyclashbot.bot import states
+from pyclashbot.interface import config, ui
+from pyclashbot.interface.enums import UIField
+from pyclashbot.utils.logger import Logger
+
+
+class FakeEmulator:
+    def __init__(self, *, fail_on_click: int | None = None) -> None:
+        self.clicks: list[tuple[int, int]] = []
+        self.fail_on_click = fail_on_click
+
+    def click(self, x: int, y: int) -> None:
+        if self.fail_on_click == len(self.clicks) + 1:
+            raise RuntimeError("tap failed")
+        self.clicks.append((x, y))
+
+
+class FakeLogger:
+    def log(self, _message: str) -> None:
+        pass
+
+    def set_current_state(self, _state: str, *, console: bool) -> None:
+        pass
+
+    def change_status(self, _status: str) -> None:
+        pass
+
+
+def _logger() -> Logger:
+    return cast("Logger", FakeLogger())
+
+
+def _emote_field() -> UIField:
+    return getattr(UIField, "ALLOW_BATTLE_EMOTES_TOGGLE")
+
+
+def test_emote_toggle_is_an_off_by_default_persisted_option() -> None:
+    field = _emote_field()
+    job = next(job for job in config.JOBS if job.key == field)
+    options = next(fields for column in ui._JOB_TAB_COLUMNS for title, fields in column if title == "Options")
+
+    assert field.value == "allow_battle_emotes_toggle"
+    assert job.title == "Allow battle emotes"
+    assert job.default is False
+    assert field.value in config.USER_CONFIG_KEYS
+    assert field in options
+
+
+def test_missing_emote_setting_resolves_false_in_worker_job() -> None:
+    field = _emote_field()
+
+    assert app.make_job_dictionary({})[field.value] is False
+
+
+def test_explicit_emote_opt_in_reaches_worker_job() -> None:
+    field = _emote_field()
+
+    assert app.make_job_dictionary({field.value: True})[field.value] is True
+
+
+@pytest.mark.parametrize(("setting", "expected"), [(None, False), (True, True)])
+def test_fight_state_passes_emote_setting_to_battle_loop(
+    monkeypatch: pytest.MonkeyPatch,
+    setting: bool | None,
+    expected: bool,
+) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_do_fight_state(*_args: object, **kwargs: object) -> bool:
+        captured.update(kwargs)
+        return True
+
+    monkeypatch.setattr(states, "mode_used_in_1v1", "Classic 1v1")
+    monkeypatch.setattr(states, "do_fight_state", fake_do_fight_state)
+    monkeypatch.setattr(states.time, "sleep", lambda _seconds: None)
+    job_list: dict[object, object] = {
+        UIField.RANDOM_PLAYS_USER_TOGGLE: False,
+        UIField.RECORD_FIGHTS_TOGGLE: False,
+    }
+    if setting is not None:
+        job_list[_emote_field()] = setting
+
+    next_state = states.state_tree(
+        object(),
+        _logger(),
+        "1v1_fight",
+        job_list,
+        states.StateHistory(_logger()),
+        states.StateOrder(),
+    )
+
+    assert captured["allow_emotes"] is expected
+    assert next_state == "2v2_fight"
+
+
+def test_default_policy_sends_no_automatic_emote(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fight.random, "randint", lambda _start, _end: 1)
+    emulator = FakeEmulator()
+
+    sent = fight.BattleEmotePolicy().maybe_send(emulator, _logger())
+
+    assert sent is False
+    assert emulator.clicks == []
+
+
+def test_opted_in_policy_caps_successful_emotes_and_resets_per_battle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(fight.random, "randint", lambda _start, _end: 1)
+    monkeypatch.setattr(fight.random, "choice", lambda choices: choices[0])
+    monkeypatch.setattr(fight.time, "sleep", lambda _seconds: None)
+    emulator = FakeEmulator()
+    logger = _logger()
+
+    first_battle = fight.BattleEmotePolicy(allow_emotes=True)
+    assert first_battle.maybe_send(emulator, logger) is True
+    assert first_battle.maybe_send(emulator, logger) is False
+
+    second_battle = fight.BattleEmotePolicy(allow_emotes=True)
+    assert second_battle.maybe_send(emulator, logger) is True
+
+    assert emulator.clicks == [
+        fight.EMOTE_BUTTON_COORD,
+        fight.EMOTE_ICON_COORDS[0],
+        fight.EMOTE_BUTTON_COORD,
+        fight.EMOTE_ICON_COORDS[0],
+    ]
+
+
+def test_failed_emote_is_not_recorded_as_battle_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fight.random, "randint", lambda _start, _end: 1)
+    monkeypatch.setattr(fight.random, "choice", lambda choices: choices[0])
+    monkeypatch.setattr(fight.time, "sleep", lambda _seconds: None)
+    emulator = FakeEmulator(fail_on_click=2)
+    policy = fight.BattleEmotePolicy(allow_emotes=True)
+
+    with pytest.raises(RuntimeError, match="tap failed"):
+        policy.maybe_send(emulator, _logger())
+
+    assert policy.sent is False

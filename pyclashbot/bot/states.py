@@ -510,6 +510,7 @@ def state_tree(
             return state_order.next_state(state)
 
         random_plays_flag = job_list.get(UIField.RANDOM_PLAYS_USER_TOGGLE, False)
+        allow_emotes = job_list.get(UIField.ALLOW_BATTLE_EMOTES_TOGGLE, False)
 
         recording_flag = job_list.get(UIField.RECORD_FIGHTS_TOGGLE, False)
         custom_path = job_list.get(UIField.RECORDING_FOLDER_PATH, None)
@@ -522,6 +523,7 @@ def state_tree(
                 False,
                 recording_flag=recording_flag,
                 custom_path=custom_path,
+                allow_emotes=allow_emotes,
             )
             is False
         ):
@@ -538,6 +540,7 @@ def state_tree(
             return state_order.next_state(state)
 
         random_plays_flag = job_list.get(UIField.RANDOM_PLAYS_USER_TOGGLE, False)
+        allow_emotes = job_list.get(UIField.ALLOW_BATTLE_EMOTES_TOGGLE, False)
 
         custom_path = job_list.get(UIField.RECORDING_FOLDER_PATH, None)
         # 2v2 fights are never recorded (training data is 1v1-only: Trophy Road + Classic 1v1).
@@ -550,6 +553,7 @@ def state_tree(
                 called_from_launching=False,
                 recording_flag=False,
                 custom_path=custom_path,
+                allow_emotes=allow_emotes,
             )
             is False
         ):

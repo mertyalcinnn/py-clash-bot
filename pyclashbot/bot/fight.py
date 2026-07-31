@@ -3,6 +3,7 @@
 import collections
 import random
 import time
+from dataclasses import dataclass
 from typing import Literal
 
 from pyclashbot.bot.battle_policy import PolicyDecision, PolicyState, choose_action
@@ -70,6 +71,7 @@ def do_fight_state(
     called_from_launching=False,
     recording_flag: bool = False,
     custom_path: str | None = None,
+    allow_emotes: bool = False,
 ) -> bool:
     """Handle the entirety of a battle state (start fight, do fight, end fight)."""
 
@@ -86,7 +88,10 @@ def do_fight_state(
     # Recording is started/stopped inside the fight loops themselves so each pack
     # brackets exactly the in-battle play loop (no pre-battle wait or post-fight nav).
     # Run regular fight loop if random mode not toggled
-    if not random_fight_mode and _fight_loop(emulator, logger, recording_flag, fight_mode_chosen, custom_path) is False:
+    if (
+        not random_fight_mode
+        and _fight_loop(emulator, logger, recording_flag, fight_mode_chosen, custom_path, allow_emotes) is False
+    ):
         logger.change_status("Fight loop failed")
         return False
 
@@ -170,6 +175,23 @@ def send_emote(emulator, logger: Logger):
 
     emote_coord = random.choice(EMOTE_ICON_COORDS)
     emulator.click(emote_coord[0], emote_coord[1])
+
+
+@dataclass
+class BattleEmotePolicy:
+    """Opt-in, battle-local budget for automatic emotes."""
+
+    allow_emotes: bool = False
+    sent: bool = False
+
+    def maybe_send(self, emulator, logger: Logger) -> bool:
+        """Send at most one randomized emote, recording only a completed send."""
+        if not self.allow_emotes or self.sent or random.randint(0, 9) != 1:
+            return False
+
+        send_emote(emulator, logger)
+        self.sent = True
+        return True
 
 
 RANDOM_PLAY_ELIXIR_MIN = 3
@@ -400,6 +422,7 @@ def play_tactical_action(
     recording_flag: bool,
     elapsed_s: float,
     policy_state: PolicyState,
+    emote_policy: BattleEmotePolicy | None = None,
 ) -> PolicyDecision | None:
     """Apply one Classic 1v1 policy decision and return its next state."""
     observation = capture_battle_observation(emulator, elapsed_s)
@@ -427,12 +450,18 @@ def play_tactical_action(
         log_play(action.card.slot, play_coord[0], play_coord[1], elapsed_s)
 
     logger.add_card_played()
-    if random.randint(0, 9) == 1:
-        send_emote(emulator, logger)
+    if emote_policy is not None:
+        emote_policy.maybe_send(emulator, logger)
     return decision
 
 
-def play_a_card(emulator, logger, recording_flag: bool, battle_strategy: "BattleStrategy") -> bool:
+def play_a_card(
+    emulator,
+    logger,
+    recording_flag: bool,
+    battle_strategy: "BattleStrategy",
+    emote_policy: BattleEmotePolicy | None = None,
+) -> bool:
     print("\n")
 
     # check which cards are available
@@ -489,8 +518,8 @@ def play_a_card(emulator, logger, recording_flag: bool, battle_strategy: "Battle
     logger.change_status(f"Made the play {click_and_play_card_time_taken}s")
     logger.add_card_played()
 
-    if random.randint(0, 9) == 1:
-        send_emote(emulator, logger)
+    if emote_policy is not None:
+        emote_policy.maybe_send(emulator, logger)
     return True
 
 
@@ -564,7 +593,12 @@ class BattleStrategy:
 
 
 def _fight_loop(
-    emulator, logger: Logger, recording_flag: bool, fight_mode: str = "Classic 1v1", custom_path: str | None = None
+    emulator,
+    logger: Logger,
+    recording_flag: bool,
+    fight_mode: str = "Classic 1v1",
+    custom_path: str | None = None,
+    allow_emotes: bool = False,
 ) -> bool:
     """Method for handling dynamically timed fight"""
     create_default_bridge_iar(emulator)
@@ -573,6 +607,7 @@ def _fight_loop(
     prev_cards_played = logger.get_cards_played()
     battle_detection_lost_count = 0
     policy_state = PolicyState()
+    emote_policy = BattleEmotePolicy(allow_emotes=allow_emotes)
 
     # Initialize battle strategy and start timing
     battle_strategy = BattleStrategy(fight_mode)
@@ -639,12 +674,13 @@ def _fight_loop(
                 recording_flag,
                 battle_strategy.get_elapsed_time(),
                 policy_state,
+                emote_policy,
             )
             if decision is None:
                 logger.change_status("Failed to apply tactical decision, retrying...")
             else:
                 policy_state = decision.next_state
-        elif play_a_card(emulator, logger, recording_flag, battle_strategy) is False:
+        elif play_a_card(emulator, logger, recording_flag, battle_strategy, emote_policy) is False:
             logger.change_status("Failed to play a card, retrying...")
         # play_time_taken = str(time.time() - play_start_time)[:4]
         logger.change_status(

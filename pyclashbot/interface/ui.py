@@ -96,7 +96,13 @@ _JOB_TAB_COLUMNS: tuple[tuple[tuple[str, tuple[UIField, ...]], ...], ...] = (
                 UIField.RANDOM_PLAYS_USER_TOGGLE,
             ),
         ),
-        ("Options", (UIField.DISABLE_WIN_TRACK_TOGGLE,)),
+        (
+            "Options",
+            (
+                UIField.ALLOW_BATTLE_EMOTES_TOGGLE,
+                UIField.DISABLE_WIN_TRACK_TOGGLE,
+            ),
+        ),
     ),
 )
 

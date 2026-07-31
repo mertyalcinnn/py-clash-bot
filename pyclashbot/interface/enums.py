@@ -52,6 +52,7 @@ class UIField(StrEnum):
     CLAN_REQUEST_CARDS_USER_TOGGLE = "clan_request_cards_user_toggle"
     WAR_USER_TOGGLE = "war_user_toggle"
     RANDOM_PLAYS_USER_TOGGLE = "random_plays_user_toggle"
+    ALLOW_BATTLE_EMOTES_TOGGLE = "allow_battle_emotes_toggle"
     DISABLE_WIN_TRACK_TOGGLE = "disable_win_track_toggle"
     RECORD_FIGHTS_TOGGLE = "record_fights_toggle"
     RECORDING_FOLDER_PATH = "recording_folder_path"
