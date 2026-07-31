@@ -3,9 +3,12 @@
 from dataclasses import dataclass
 from typing import Literal
 
+from pyclashbot.bot.card_capabilities import get_card_capabilities
+
 CardRole = Literal["defense", "support", "push"]
 Lane = Literal["left", "right"]
 Intent = Literal["defend", "support", "hold", "push", "counter_push"]
+ThreatKind = Literal["air", "ground", "mixed", "unknown"]
 
 PRESSURE_ACTIVITY_THRESHOLD = 6_000
 LANE_DOMINANCE_MARGIN = 1_000
@@ -43,6 +46,7 @@ class BattleObservation:
     left_activity: float
     right_activity: float
     candidates: tuple[CardCandidate, ...]
+    threat_kind: ThreatKind = "ground"
 
 
 @dataclass(frozen=True)
@@ -96,14 +100,17 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
         )
 
     if threatened_lane is not None:
-        card = _choose_candidate(observation.candidates, ("defense",), state)
+        card = _choose_defensive_candidate(observation.candidates, observation.threat_kind, state)
         if card is None:
             return _decision(
                 BattleAction(
                     intent="hold",
                     card=None,
                     lane=threatened_lane,
-                    reason=f"{threatened_lane.title()}-lane activity is elevated but no defensive card is available — holding",
+                    reason=(
+                        f"{threatened_lane.title()}-lane {observation.threat_kind} activity is elevated "
+                        "but no defensive card compatible with the threat is available — holding"
+                    ),
                 ),
                 state,
                 previous_threatened_lane=threatened_lane,
@@ -113,7 +120,10 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
                 intent="defend",
                 card=card,
                 lane=threatened_lane,
-                reason=f"Defending elevated {threatened_lane}-lane activity with {card.card_id}",
+                reason=(
+                    f"Defending elevated {observation.threat_kind} activity on the "
+                    f"{threatened_lane} lane with {card.card_id}"
+                ),
             ),
             state,
             previous_threatened_lane=threatened_lane,
@@ -187,6 +197,36 @@ def _choose_candidate(
         if matching:
             return min(matching, key=lambda card: (card.slot in state.recent_slots, card.slot))
     return None
+
+
+def _choose_defensive_candidate(
+    candidates: tuple[CardCandidate, ...],
+    threat_kind: ThreatKind,
+    state: PolicyState,
+) -> CardCandidate | None:
+    compatible: list[CardCandidate] = []
+    for card in candidates:
+        capabilities = get_card_capabilities(card.card_id)
+        if not capabilities.defensive:
+            continue
+        if threat_kind == "air" and not capabilities.targets_air:
+            continue
+        if threat_kind == "ground" and not capabilities.targets_ground:
+            continue
+        if threat_kind in ("mixed", "unknown") and not (
+            capabilities.targets_air and capabilities.targets_ground
+        ):
+            continue
+        compatible.append(card)
+
+    if not compatible:
+        return None
+    # Retain the existing preference for placement-classified defensive cards,
+    # then the deterministic recent-slot/slot tie break.
+    return min(
+        compatible,
+        key=lambda card: (card.role != "defense", card.slot in state.recent_slots, card.slot),
+    )
 
 
 def _next_quiet_lane(state: PolicyState) -> Lane:

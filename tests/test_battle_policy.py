@@ -9,6 +9,7 @@ from pyclashbot.bot.battle_policy import (
     CardCandidate,
     CardRole,
     PolicyState,
+    ThreatKind,
     choose_action,
 )
 
@@ -22,12 +23,14 @@ def _observation(
     elapsed_s: float = 45,
     left_activity: float = 0,
     right_activity: float = 0,
+    threat_kind: ThreatKind = "ground",
 ) -> BattleObservation:
     return BattleObservation(
         elapsed_s=elapsed_s,
         left_activity=left_activity,
         right_activity=right_activity,
         candidates=cards,
+        threat_kind=threat_kind,
     )
 
 
@@ -64,7 +67,7 @@ def test_mirrored_pressure_selects_mirrored_defense() -> None:
 def test_pressure_without_defensive_card_holds() -> None:
     observation = _observation(
         _card(1, "hog", "push"),
-        _card(3, "musketeer", "support"),
+        _card(3, "giant", "support"),
         left_activity=8_000,
         right_activity=500,
     )
@@ -74,6 +77,45 @@ def test_pressure_without_defensive_card_holds() -> None:
     assert decision.action.intent == "hold"
     assert decision.action.card is None
     assert decision.action.lane == "left"
+
+
+@pytest.mark.parametrize(
+    ("threat_kind", "expected_card"),
+    [
+        ("air", "musketeer"),
+        ("ground", "cannon"),
+        ("mixed", "musketeer"),
+        ("unknown", "musketeer"),
+    ],
+)
+def test_pressure_selects_only_target_compatible_defense(threat_kind: ThreatKind, expected_card: str) -> None:
+    observation = _observation(
+        _card(0, "cannon", "defense"),
+        _card(1, "musketeer", "support"),
+        left_activity=9_000,
+        threat_kind=threat_kind,
+    )
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.intent == "defend"
+    assert decision.action.card is not None
+    assert decision.action.card.card_id == expected_card
+
+
+@pytest.mark.parametrize("threat_kind", ["air", "mixed", "unknown"])
+def test_incompatible_or_unverified_cards_hold_under_pressure(threat_kind: ThreatKind) -> None:
+    observation = _observation(
+        _card(0, "cannon", "defense"),
+        _card(1, "unverified_card", "defense"),
+        left_activity=9_000,
+        threat_kind=threat_kind,
+    )
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.intent == "hold"
+    assert decision.action.card is None
 
 
 def test_cleared_pressure_transitions_to_counter_push() -> None:
