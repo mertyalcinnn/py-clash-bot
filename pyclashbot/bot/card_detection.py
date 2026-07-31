@@ -4,6 +4,7 @@ from collections import Counter
 
 import numpy
 
+from pyclashbot.bot.battle_policy import BattleObservation, CardCandidate, classify_card_role
 from pyclashbot.bot.coords import CHAMPION_ABILITY_DISMISS_COORD
 
 # Placement profiles: where on screen to tap (left/right), not card role in battle.
@@ -11779,19 +11780,50 @@ bridge_pixel = [[100, 200], [275, 200]]
 
 
 def switch_side():
-    assert battle_iar is not None, "battle_iar must be set before calling switch_side()"
-    assert bridge_iar is not None, "bridge_iar must be set before calling switch_side()"
+    left_activity, right_activity = get_lane_activity()
+    if left_activity > right_activity:
+        return left_activity, "left"
+    return right_activity, "right"
+
+
+def get_lane_activity() -> tuple[float, float]:
+    """Return coarse visual activity for the left and right friendly-half lanes."""
+    assert battle_iar is not None, "battle_iar must be set before measuring lane activity"
+    assert bridge_iar is not None, "bridge_iar must be set before measuring lane activity"
     bridge_color_offset = []
-    for i, bridge in enumerate(bridge_pixel):
+    for bridge in bridge_pixel:
         all_coords = [(y, x) for x in range(bridge[0], bridge[0] + 40) for y in range(bridge[1], bridge[1] + 175)]
         pixel_coords = numpy.array(all_coords)
         iar_pixels = battle_iar[pixel_coords[:, 0], pixel_coords[:, 1]]
         bridge_iar_pixels = bridge_iar[pixel_coords[:, 0], pixel_coords[:, 1]]
         bridge_color_offset.append(numpy.linalg.norm(iar_pixels - bridge_iar_pixels))
 
-    if bridge_color_offset[0] > bridge_color_offset[1]:
-        return bridge_color_offset[0], "left"
-    return bridge_color_offset[1], "right"
+    return float(bridge_color_offset[0]), float(bridge_color_offset[1])
+
+
+def capture_battle_observation(emulator, elapsed_s: float) -> BattleObservation:
+    """Capture one screenshot and adapt its available hand and lane activity for the policy."""
+    available_slots = check_which_cards_are_available(emulator)
+    candidates = []
+    for slot in available_slots:
+        card_id = identify_hand_cards(emulator, slot)
+        card_group = get_card_group(card_id)
+        candidates.append(
+            CardCandidate(
+                slot=slot,
+                card_id=card_id,
+                card_group=card_group,
+                role=classify_card_role(card_group),
+            ),
+        )
+
+    left_activity, right_activity = get_lane_activity()
+    return BattleObservation(
+        elapsed_s=elapsed_s,
+        left_activity=left_activity,
+        right_activity=right_activity,
+        candidates=tuple(candidates),
+    )
 
 
 if __name__ == "__main__":

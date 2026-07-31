@@ -5,7 +5,10 @@ import random
 import time
 from typing import Literal
 
+from pyclashbot.bot.battle_policy import PolicyDecision, PolicyState, choose_action
 from pyclashbot.bot.card_detection import (
+    calculate_play_coords,
+    capture_battle_observation,
     check_which_cards_are_available,
     create_default_bridge_iar,
     get_play_coords_for_card,
@@ -391,6 +394,44 @@ def select_card_index(card_indices, last_three_cards):
     return random.choice(preferred_cards)
 
 
+def play_tactical_action(
+    emulator,
+    logger,
+    recording_flag: bool,
+    elapsed_s: float,
+    policy_state: PolicyState,
+) -> PolicyDecision | None:
+    """Apply one Classic 1v1 policy decision and return its next state."""
+    observation = capture_battle_observation(emulator, elapsed_s)
+    decision = choose_action(observation, policy_state)
+    action = decision.action
+    logger.change_status(f"Tactical decision — {action.reason}")
+
+    if action.intent == "hold":
+        return decision
+    if action.card is None or action.lane is None:
+        logger.change_status("Tactical decision was incomplete — holding")
+        return None
+    if not 0 <= action.card.slot < len(HAND_CARDS_COORDS):
+        logger.change_status("Tactical decision selected an invalid hand slot — holding")
+        return None
+
+    play_coord = calculate_play_coords(action.card.card_group, action.lane, elapsed_s)
+    if play_coord is None:
+        logger.change_status(f"No legal placement found for {action.card.card_id} — holding")
+        return None
+
+    emulator.click(*HAND_CARDS_COORDS[action.card.slot])
+    emulator.click(*play_coord)
+    if recording_flag:
+        log_play(action.card.slot, play_coord[0], play_coord[1], elapsed_s)
+
+    logger.add_card_played()
+    if random.randint(0, 9) == 1:
+        send_emote(emulator, logger)
+    return decision
+
+
 def play_a_card(emulator, logger, recording_flag: bool, battle_strategy: "BattleStrategy") -> bool:
     print("\n")
 
@@ -528,9 +569,10 @@ def _fight_loop(
     """Method for handling dynamically timed fight"""
     create_default_bridge_iar(emulator)
     _maybe_start_fight_recording(emulator, logger, recording_flag, fight_mode, custom_path)
-    collections.deque(maxlen=3)
+    last_three_cards.clear()
     prev_cards_played = logger.get_cards_played()
     battle_detection_lost_count = 0
+    policy_state = PolicyState()
 
     # Initialize battle strategy and start timing
     battle_strategy = BattleStrategy(fight_mode)
@@ -590,7 +632,19 @@ def _fight_loop(
             continue
 
         play_start_time = time.time()
-        if play_a_card(emulator, logger, recording_flag, battle_strategy) is False:
+        if fight_mode == "Classic 1v1":
+            decision = play_tactical_action(
+                emulator,
+                logger,
+                recording_flag,
+                battle_strategy.get_elapsed_time(),
+                policy_state,
+            )
+            if decision is None:
+                logger.change_status("Failed to apply tactical decision, retrying...")
+            else:
+                policy_state = decision.next_state
+        elif play_a_card(emulator, logger, recording_flag, battle_strategy) is False:
             logger.change_status("Failed to play a card, retrying...")
         # play_time_taken = str(time.time() - play_start_time)[:4]
         logger.change_status(
