@@ -515,7 +515,8 @@ class BlueStacksEmulatorController(AdbBasedController):
 
     def _is_this_instance_running(self) -> bool:
         if is_macos():
-            # Check for BlueStacks process with instance argument
+            # BlueStacks Air drops --instance from the long-lived process argv,
+            # so identify the process by its exact bundled executable instead.
             try:
                 res = subprocess.run(
                     ["pgrep", "-fl", "BlueStacks"],
@@ -523,8 +524,7 @@ class BlueStacksEmulatorController(AdbBasedController):
                     text=True,
                     check=False,
                 )
-                # Parse output for our instance
-                return self.internal_name is not None and self.internal_name in (res.stdout or "")
+                return res.returncode == 0 and self.emulator_executable_path in (res.stdout or "")
             except Exception:
                 return False
 
@@ -576,11 +576,10 @@ class BlueStacksEmulatorController(AdbBasedController):
     def stop(self, display_name: str | None = None):
         """Stop only this instance."""
         if is_macos():
-            # Kill BlueStacks processes matching our instance
-            if self.internal_name:
-                subprocess.run(["pkill", "-f", f"BlueStacks.*{self.internal_name}"], check=False)
-            else:
-                subprocess.run(["pkill", "-f", "BlueStacks"], check=False)
+            # BlueStacks Air's process argv omits the instance name. Target the
+            # bundled executable path so restart() can actually stop what its
+            # running-state check observes.
+            subprocess.run(["pkill", "-f", self.emulator_executable_path], check=False)
         else:
             # Windows: Stop using window title match
             title = display_name or self.instance_name
