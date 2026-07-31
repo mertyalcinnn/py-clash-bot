@@ -11794,8 +11794,8 @@ def get_lane_activity() -> tuple[float, float]:
     for bridge in bridge_pixel:
         all_coords = [(y, x) for x in range(bridge[0], bridge[0] + 40) for y in range(bridge[1], bridge[1] + 175)]
         pixel_coords = numpy.array(all_coords)
-        iar_pixels = battle_iar[pixel_coords[:, 0], pixel_coords[:, 1]]
-        bridge_iar_pixels = bridge_iar[pixel_coords[:, 0], pixel_coords[:, 1]]
+        iar_pixels = battle_iar[pixel_coords[:, 0], pixel_coords[:, 1]].astype(numpy.float32)
+        bridge_iar_pixels = bridge_iar[pixel_coords[:, 0], pixel_coords[:, 1]].astype(numpy.float32)
         bridge_color_offset.append(numpy.linalg.norm(iar_pixels - bridge_iar_pixels))
 
     return float(bridge_color_offset[0]), float(bridge_color_offset[1])

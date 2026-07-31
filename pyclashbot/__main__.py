@@ -6,6 +6,7 @@ import locale
 import logging
 import multiprocessing as mp
 import subprocess
+import time
 from multiprocessing import Queue
 from typing import TYPE_CHECKING, Any
 
@@ -38,6 +39,7 @@ except locale.Error:
     # If even the C locale is unavailable, continue with the default to avoid crashing on import.
     pass
 
+from pyclashbot.bot.session_limits import SESSION_DURATION_LIMIT_SECONDS, TIME_LIMIT_REASON
 from pyclashbot.bot.worker import WorkerProcess, stop_worker_process
 from pyclashbot.emulators import EmulatorType
 from pyclashbot.emulators.adb import AdbController
@@ -260,6 +262,7 @@ def handle_process_finished(
 ) -> tuple[WorkerProcess | None, Logger]:
     """Check if the worker process has finished and reset UI state if so."""
     if process is not None and not process.is_alive():
+        process.join()
         ui.set_button_state("idle")
         logger = Logger(timed=False)
         logger.change_status("Idle")
@@ -304,6 +307,7 @@ class BotApplication:
         self.stats_queue: Queue | None = None
         self.shutdown_event: Event | None = None
         self.last_stats: dict[str, Any] = {}
+        self.session_started_at: float | None = None
 
         self.logger = Logger(timed=False)
         self.discord_rpc = DiscordRPCManager()
@@ -344,6 +348,7 @@ class BotApplication:
         if process is not None:
             self.logger = new_logger
             self.process = process
+            self.session_started_at = time.monotonic()
             self.current_values = values.copy()
             if self.discord_rpc_enabled:
                 self.discord_rpc.enable()
@@ -357,6 +362,7 @@ class BotApplication:
         stop_worker_process(self.process, self.shutdown_event)
         self._snapshot_session_stats()
         self.process = None
+        self.session_started_at = None
         self.logger.change_status("Idle")
         self.ui.set_button_state("idle")
 
@@ -425,8 +431,16 @@ class BotApplication:
             except Exception:
                 pass  # Queue empty
 
-        if self.process is not None and not self.process.is_alive():
-            self._snapshot_session_stats()
+        if self.process is not None:
+            if not self.process.is_alive():
+                self._snapshot_session_stats()
+                self.session_started_at = None
+            elif (
+                self.session_started_at is not None
+                and time.monotonic() - self.session_started_at >= SESSION_DURATION_LIMIT_SECONDS
+            ):
+                self._on_stop()
+                self.logger.change_status(TIME_LIMIT_REASON)
 
         self.process, self.logger = handle_process_finished(self.ui, self.process, self.logger)
         self._update_ui_from_stats()

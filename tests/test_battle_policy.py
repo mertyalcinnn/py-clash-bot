@@ -1,6 +1,10 @@
+import numpy
+import pytest
+
 from pyclashbot.bot import card_detection as cd
 from pyclashbot.bot import fight
 from pyclashbot.bot.battle_policy import (
+    PRESSURE_ACTIVITY_THRESHOLD,
     BattleObservation,
     CardCandidate,
     CardRole,
@@ -163,6 +167,59 @@ def test_capture_observation_fingerprints_every_available_slot(monkeypatch) -> N
         (1, "cannon", "defense"),
         (3, "hog", "push"),
     ]
+
+
+def _lane_metric(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    left_delta: int = 0,
+    right_delta: int = 0,
+) -> tuple[float, float]:
+    baseline = numpy.full((633, 419, 3), 100, dtype=numpy.uint8)
+    battle = baseline.copy()
+    for (x, y), delta in zip(cd.bridge_pixel, (left_delta, right_delta), strict=True):
+        battle[y : y + 175, x : x + 40] -= delta
+
+    monkeypatch.setattr(cd, "bridge_iar", baseline)
+    monkeypatch.setattr(cd, "battle_iar", battle)
+    return cd.get_lane_activity()
+
+
+@pytest.mark.parametrize(
+    ("left_delta", "right_delta", "expected_left", "expected_right"),
+    [
+        (0, 0, 0, 0),
+        (1, 0, numpy.sqrt(40 * 175 * 3), 0),
+        (0, 1, 0, numpy.sqrt(40 * 175 * 3)),
+        (1, 1, numpy.sqrt(40 * 175 * 3), numpy.sqrt(40 * 175 * 3)),
+    ],
+    ids=("quiet", "left", "right", "bilateral"),
+)
+def test_lane_activity_uses_signed_pixel_deltas(
+    monkeypatch: pytest.MonkeyPatch,
+    left_delta: int,
+    right_delta: int,
+    expected_left: float,
+    expected_right: float,
+) -> None:
+    left_activity, right_activity = _lane_metric(
+        monkeypatch,
+        left_delta=left_delta,
+        right_delta=right_delta,
+    )
+
+    assert left_activity == pytest.approx(expected_left)
+    assert right_activity == pytest.approx(expected_right)
+
+
+def test_lane_activity_straddles_policy_pressure_threshold_with_real_metric(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    below_activity, _ = _lane_metric(monkeypatch, left_delta=41)
+    above_activity, _ = _lane_metric(monkeypatch, left_delta=42)
+
+    assert below_activity < PRESSURE_ACTIVITY_THRESHOLD
+    assert above_activity >= PRESSURE_ACTIVITY_THRESHOLD
 
 
 class _Emulator:

@@ -27,7 +27,7 @@ class FakeLogger:
     def set_current_state(self, _state: str, *, console: bool) -> None:
         pass
 
-    def change_status(self, _status: str) -> None:
+    def change_status(self, status: str) -> None:
         pass
 
 
@@ -143,3 +143,46 @@ def test_failed_emote_is_not_recorded_as_battle_success(monkeypatch: pytest.Monk
         policy.maybe_send(emulator, _logger())
 
     assert policy.sent is False
+
+
+def test_random_fight_state_passes_emote_opt_in_to_random_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict[str, object] = {}
+
+    def fake_random_loop(*_args: object, **kwargs: object) -> bool:
+        captured.update(kwargs)
+        return True
+
+    monkeypatch.setattr(fight, "wait_for_battle_start", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(fight, "_random_fight_loop", fake_random_loop)
+    monkeypatch.setattr(fight.time, "sleep", lambda _seconds: None)
+
+    assert (
+        fight.do_fight_state(
+            object(),
+            Logger(stats=None, timed=False),
+            True,
+            "Classic 1v1",
+            allow_emotes=True,
+        )
+        is True
+    )
+    assert captured["allow_emotes"] is True
+
+
+def test_random_fight_loop_caps_opted_in_emotes_at_one_per_battle(monkeypatch: pytest.MonkeyPatch) -> None:
+    in_battle = iter((True, True, False))
+    monkeypatch.setattr(fight, "_maybe_start_fight_recording", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(fight, "create_default_bridge_iar", lambda _emulator: None)
+    monkeypatch.setattr(fight, "check_for_in_battle_with_delay", lambda _emulator: next(in_battle))
+    monkeypatch.setattr(fight, "check_if_battle_has_ended", lambda _emulator: True)
+    monkeypatch.setattr(fight, "wait_for_elixir", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(fight, "play_random_available_card", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(fight, "stop_fight_capture", lambda: None)
+    monkeypatch.setattr(fight.random, "randint", lambda start, _end: 1 if start == 0 else start)
+    monkeypatch.setattr(fight.random, "choice", lambda choices: choices[0])
+    monkeypatch.setattr(fight.time, "time", lambda: 0.0)
+    monkeypatch.setattr(fight.time, "sleep", lambda _seconds: None)
+    emulator = FakeEmulator()
+
+    assert fight._random_fight_loop(emulator, _logger(), allow_emotes=True) is True
+    assert emulator.clicks == [fight.EMOTE_BUTTON_COORD, fight.EMOTE_ICON_COORDS[0]]

@@ -91,8 +91,8 @@ def war_battle_loop(emulator, logger) -> bool:
                 f"Lost war battle detection ({battle_detection_lost_count}) — waiting it out",
             )
             if battle_detection_lost_count >= 4:
-                logger.change_status("Lost war battle detection repeatedly — assuming battle ended")
-                break
+                logger.change_status("Lost war battle detection repeatedly — battle end not confirmed")
+                return False
 
             time.sleep(1)
             continue

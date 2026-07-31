@@ -1,7 +1,10 @@
 """Offline tests for the worker's fixed session safety limits."""
 
+from typing import TYPE_CHECKING, cast
+
 import pytest
 
+from pyclashbot import __main__ as app
 from pyclashbot.bot import fight, war
 from pyclashbot.bot import worker as worker_module
 from pyclashbot.bot.session_limits import (
@@ -12,6 +15,10 @@ from pyclashbot.bot.session_limits import (
     get_session_limit_reason,
 )
 from pyclashbot.utils.logger import Logger, ProcessLogger
+
+if TYPE_CHECKING:
+    from pyclashbot.bot.worker import WorkerProcess
+    from pyclashbot.interface.ui import PyClashBotUI
 
 
 class _RecordingLogger(ProcessLogger):
@@ -34,6 +41,67 @@ class _ShutdownEvent:
 
 class _ClickingEmulator:
     def click(self, _x: int, _y: int) -> None:
+        pass
+
+
+class _ParentProcess:
+    def __init__(self, *, alive: bool = True) -> None:
+        self.alive = alive
+        self.joined = False
+        self.terminated = False
+
+    def is_alive(self) -> bool:
+        return self.alive
+
+    def terminate(self) -> None:
+        self.terminated = True
+        self.alive = False
+
+    def join(self, timeout: float | None = None) -> None:
+        self.joined = True
+
+    def kill(self) -> None:
+        self.alive = False
+
+
+class _ParentShutdownEvent:
+    def __init__(self) -> None:
+        self.was_set = False
+
+    def set(self) -> None:
+        self.was_set = True
+
+
+class _ParentUI:
+    def __init__(self) -> None:
+        self.button_state = "running"
+        self.after_calls = 0
+        self.status = ""
+
+    def set_button_state(self, state: str) -> None:
+        self.button_state = state
+
+    def after(self, _delay: int, _callback: object) -> None:
+        self.after_calls += 1
+
+    def update_stats(self, _stats: object) -> None:
+        pass
+
+    def set_status(self, status: str) -> None:
+        self.status = status
+
+    def get_button_state(self) -> str:
+        return self.button_state
+
+    def can_start(self) -> bool:
+        return True
+
+    def append_log(self, _status: str) -> None:
+        pass
+
+
+class _ParentDiscord:
+    def sync(self, _enabled: bool, _stats: object) -> None:
         pass
 
 
@@ -106,6 +174,43 @@ def test_failed_standard_battle_does_not_increment_completed_counter(monkeypatch
     assert logger.completed_battles == 0
 
 
+@pytest.mark.parametrize("random_mode", [False, True], ids=("normal", "random"))
+def test_unconfirmed_detection_losses_do_not_complete_standard_battle(
+    monkeypatch: pytest.MonkeyPatch,
+    random_mode: bool,
+) -> None:
+    logger = Logger(stats=None, timed=False)
+    monkeypatch.setattr(fight, "wait_for_battle_start", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(fight, "_maybe_start_fight_recording", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(fight, "create_default_bridge_iar", lambda _emulator: None)
+    monkeypatch.setattr(fight, "check_for_in_battle_with_delay", lambda _emulator: False)
+    monkeypatch.setattr(fight, "check_if_battle_has_ended", lambda _emulator: False)
+    monkeypatch.setattr(fight.time, "sleep", lambda _seconds: None)
+
+    assert fight.do_fight_state(object(), logger, random_mode, "Classic 1v1") is False
+    assert logger.completed_battles == 0
+
+
+def test_unconfirmed_detection_losses_during_elixir_wait_do_not_complete_battle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    logger = Logger(stats=None, timed=False)
+    battle_checks = iter((True, False, False, False, False))
+    monkeypatch.setattr(fight, "wait_for_battle_start", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(fight, "_maybe_start_fight_recording", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(fight, "create_default_bridge_iar", lambda _emulator: None)
+    monkeypatch.setattr(fight, "check_for_in_battle_with_delay", lambda _emulator: next(battle_checks))
+    monkeypatch.setattr(fight, "check_if_battle_has_ended", lambda _emulator: False)
+    monkeypatch.setattr(fight, "count_elixir", lambda *_args: False)
+    monkeypatch.setattr(fight, "check_which_cards_are_available", lambda _emulator: [])
+    monkeypatch.setattr(fight, "is_hero_champion_ability_visible", lambda _emulator: False)
+    monkeypatch.setattr(fight, "switch_side", lambda: (0, "left"))
+    monkeypatch.setattr(fight.time, "sleep", lambda _seconds: None)
+
+    assert fight.do_fight_state(object(), logger, False, "Classic 1v1") is False
+    assert logger.completed_battles == 0
+
+
 def _stub_war_flow(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -149,6 +254,16 @@ def test_completed_war_battle_without_main_menu_return_does_not_increment_counte
     monkeypatch.setattr(war, "check_if_on_clash_main_menu", lambda _emulator: next(main_menu_checks))
 
     assert war.war_state(_ClickingEmulator(), logger) is False
+    assert logger.completed_battles == 0
+
+
+def test_unconfirmed_detection_losses_fail_war_battle(monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = Logger(stats=None, timed=False)
+    monkeypatch.setattr(war, "check_for_in_battle_with_delay", lambda _emulator: False)
+    monkeypatch.setattr(war, "check_if_battle_has_ended", lambda _emulator: False)
+    monkeypatch.setattr(war.time, "sleep", lambda _seconds: None)
+
+    assert war.war_battle_loop(_ClickingEmulator(), logger) is False
     assert logger.completed_battles == 0
 
 
@@ -203,3 +318,41 @@ def test_worker_preserves_manual_shutdown_without_running_a_state(monkeypatch: p
 
     assert result is None
     assert logger.statuses == []
+
+
+def test_parent_watchdog_terminates_blocked_worker_at_duration_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    application = app.BotApplication.__new__(app.BotApplication)
+    process = _ParentProcess()
+    application.process = process
+    application.shutdown_event = _ParentShutdownEvent()
+    application.stats_queue = None
+    application.last_stats = {}
+    application.logger = Logger(stats=None, timed=False)
+    application.ui = _ParentUI()
+    application.discord_rpc = _ParentDiscord()
+    application.discord_rpc_enabled = False
+    application._closing = False
+    application.session_started_at = 100.0
+    monkeypatch.setattr(app.time, "monotonic", lambda: 100.0 + SESSION_DURATION_LIMIT_SECONDS)
+
+    application._poll()
+
+    assert application.process is None
+    assert process.terminated is True
+    assert application.shutdown_event.was_set is True
+    assert application.ui.button_state == "idle"
+    assert application.logger.current_status == TIME_LIMIT_REASON
+
+
+def test_naturally_exited_worker_is_joined_before_reference_is_dropped() -> None:
+    process = _ParentProcess(alive=False)
+    ui = _ParentUI()
+
+    returned_process, _ = app.handle_process_finished(
+        cast("PyClashBotUI", ui),
+        cast("WorkerProcess", process),
+        Logger(stats=None, timed=False),
+    )
+
+    assert process.joined is True
+    assert returned_process is None

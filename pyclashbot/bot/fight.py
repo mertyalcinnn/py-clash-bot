@@ -98,7 +98,15 @@ def do_fight_state(
     # Run random fight loop if random mode toggled
     if (
         random_fight_mode
-        and _random_fight_loop(emulator, logger, recording_flag, fight_mode_chosen, custom_path) is False
+        and _random_fight_loop(
+            emulator,
+            logger,
+            recording_flag,
+            fight_mode_chosen,
+            custom_path,
+            allow_emotes=allow_emotes,
+        )
+        is False
     ):
         logger.change_status("Fight loop failed")
         return False
@@ -235,7 +243,7 @@ def wait_for_elixir(
     WAIT_THRESHOLD=5000,  # noqa: N803
     PLAY_THRESHOLD=10000,  # noqa: N803
     recording_flag: bool = False,
-) -> Literal["restart", "no battle"] | bool:
+) -> Literal["restart", "no battle", "detection lost"] | bool:
     """Method to wait for 4 elixir during a battle"""
     start_time = time.time()
     battle_detection_lost_count = 0
@@ -294,9 +302,9 @@ def wait_for_elixir(
                 last_lost_detection_log_second = lost_detection_second
             if battle_detection_lost_count >= 4:
                 logger.change_status(
-                    status="Lost battle detection repeatedly — assuming battle ended",
+                    status="Lost battle detection repeatedly — battle end not confirmed",
                 )
-                return "no battle"
+                return "detection lost"
 
             time.sleep(0.5)
             continue
@@ -625,13 +633,12 @@ def _fight_loop(
                 f"Lost battle detection mid-fight ({battle_detection_lost_count}) — waiting it out",
             )
 
-            # If we've lost detection several times in a row, assume the battle
-            # ended even if we couldn't confirm it (prevents infinite loops if UI changes).
+            # Repeated misses are a failed observation, not proof that the battle ended.
             if battle_detection_lost_count >= 4:
                 logger.change_status(
-                    "Lost battle detection repeatedly — assuming battle ended",
+                    "Lost battle detection repeatedly — battle end not confirmed",
                 )
-                break
+                return False
 
             time.sleep(1)
             continue
@@ -654,6 +661,10 @@ def _fight_loop(
 
         if wait_output == "restart":
             logger.change_status("Failed while waiting for elixir")
+            return False
+
+        if wait_output == "detection lost":
+            logger.change_status("Cannot confirm that the battle ended")
             return False
 
         if wait_output == "no battle":
@@ -705,6 +716,7 @@ def _random_fight_loop(
     recording_flag: bool = False,
     fight_mode_chosen: str = "Trophy Road",
     custom_path: str | None = None,
+    allow_emotes: bool = False,
 ) -> bool:
     """Method for handling dynamically timed fight with random plays"""
     logger.change_status(status="Starting battle with random plays")
@@ -713,6 +725,7 @@ def _random_fight_loop(
     fight_timeout = 5 * 60  # 5 minutes
     start_time = time.time()
     battle_detection_lost_count = 0
+    emote_policy = BattleEmotePolicy(allow_emotes=allow_emotes)
 
     # while in battle:
     while True:
@@ -727,9 +740,9 @@ def _random_fight_loop(
 
             if battle_detection_lost_count >= 4:
                 logger.change_status(
-                    "Lost battle detection repeatedly — assuming battle ended",
+                    "Lost battle detection repeatedly — battle end not confirmed",
                 )
-                break
+                return False
 
             time.sleep(1)
             continue
@@ -745,9 +758,10 @@ def _random_fight_loop(
         elixir_result = wait_for_elixir(emulator, logger, target, recording_flag=recording_flag)
         if elixir_result == "no battle":
             break
-        if elixir_result == "restart":
+        if elixir_result in {"restart", "detection lost"}:
             return False
-        play_random_available_card(emulator, logger, recording_flag, time.time() - start_time)
+        if play_random_available_card(emulator, logger, recording_flag, time.time() - start_time):
+            emote_policy.maybe_send(emulator, logger)
 
     # Fight over: freeze capture so the pack excludes post-fight nav (manifest/outcome written later).
     stop_fight_capture()
