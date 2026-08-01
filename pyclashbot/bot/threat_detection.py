@@ -1,41 +1,185 @@
-"""Optional model-backed air/ground threat perception.
+"""Conservative enemy-unit perception backed by local KataCR ONNX models."""
 
-This module deliberately has no image-position fallback: without a usable model,
-the truthful answer is ``unknown`` rather than a guessed troop type.
-"""
-
+from collections import Counter, deque
 from dataclasses import dataclass
+from os import environ
 from pathlib import Path
 from typing import Literal, Protocol, Self
 
-import cv2
 import numpy as np
 
+from pyclashbot.detection.katacr_detector import KataCRDetector, UnitDetection
+from pyclashbot.utils.platform import get_app_data_dir
+
 ThreatKind = Literal["air", "ground", "mixed", "unknown"]
+ThreatArchetype = Literal[
+    "air_swarm",
+    "air_tank",
+    "ground_swarm",
+    "ground_tank",
+    "building_rusher",
+    "inferno",
+    "ranged_support",
+    "unknown",
+]
 Lane = Literal["left", "right"]
 
-# Emulator screenshots are OpenCV arrays: height x width x BGR channels.
 FRAME_SHAPE = (633, 419, 3)
-MODEL_INPUT_SIZE = (224, 224)
-MODEL_LABELS: tuple[ThreatKind, ...] = ("air", "ground", "mixed")
+OPPONENT_BELONG = 1
+ARENA_MIN_Y = 45
+ARENA_MAX_Y = 500
+DEFAULT_MODEL_SUBDIR = ("models", "katacr")
 
 
-class DnnNet(Protocol):
-    """Small surface of ``cv2.dnn.Net`` used by the detector."""
+class UnitDetector(Protocol):
+    @property
+    def available(self) -> bool: ...
 
-    def setInput(self, blob: np.ndarray) -> None:  # noqa: N802 - OpenCV API
-        ...
+    def detect(self, frame: np.ndarray) -> tuple[UnitDetection, ...]: ...
 
-    def forward(self) -> np.ndarray: ...
+
+@dataclass(frozen=True)
+class UnitThreatProfile:
+    kind: ThreatKind
+    archetype: ThreatArchetype = "unknown"
+    enemy_card_id: str | None = None
+    priority: int = 1
+
+
+def _profile(
+    kind: ThreatKind,
+    archetype: ThreatArchetype = "unknown",
+    enemy_card_id: str | None = None,
+    priority: int = 1,
+) -> UnitThreatProfile:
+    return UnitThreatProfile(kind, archetype, enemy_card_id, priority)
+
+
+# KataCR recognizes rendered units rather than deployments.  Exact card ids are
+# supplied only when a unit uniquely identifies its source card; ambiguous
+# spawned units still provide truthful combat type/archetype without inventing
+# a card source.
+UNIT_THREAT_PROFILES: dict[str, UnitThreatProfile] = {
+    # Air threats.
+    "bat": _profile("air", "air_swarm"),
+    "bat-evolution": _profile("air", "air_swarm"),
+    "minion": _profile("air", "air_swarm"),
+    "lava-pup": _profile("air", "air_swarm"),
+    "skeleton-dragon": _profile("air", "air_swarm", "skeleton_dragons"),
+    "baby-dragon": _profile("air", "ranged_support", "baby_dragon"),
+    "electro-dragon": _profile("air", "ranged_support", "electro_dragon"),
+    "flying-machine": _profile("air", "ranged_support", "flying_machine"),
+    "mega-minion": _profile("air", "unknown", "mega_minion"),
+    "phoenix-big": _profile("air", "unknown", "phoenix"),
+    "phoenix-small": _profile("air", "unknown", "phoenix"),
+    "inferno-dragon": _profile("air", "inferno", "inferno_dragon", 4),
+    "balloon": _profile("air", "air_tank", "balloon", 5),
+    "lava-hound": _profile("air", "air_tank", "lava_hound", 5),
+    "skeleton-barrel": _profile("air", "building_rusher", "skeleton_barrel", 4),
+    # Ground swarm and small units. Ambiguous spawned bodies omit card ids.
+    "skeleton": _profile("ground", "ground_swarm"),
+    "skeleton-evolution": _profile("ground", "ground_swarm", "evo_skeletons"),
+    "goblin": _profile("ground", "ground_swarm"),
+    "spear-goblin": _profile("ground", "ground_swarm"),
+    "barbarian": _profile("ground", "ground_swarm"),
+    "barbarian-evolution": _profile("ground", "ground_swarm", "evo_barbarians"),
+    "guard": _profile("ground", "ground_swarm", "guards"),
+    "royal-recruit": _profile("ground", "ground_swarm", "royal_recruits"),
+    "royal-recruit-evolution": _profile("ground", "ground_swarm", "evo_royal_recruits"),
+    "rascal-boy": _profile("ground", "ground_swarm"),
+    "rascal-girl": _profile("ground", "ground_swarm"),
+    # Building-targeting win conditions.
+    "hog-rider": _profile("ground", "building_rusher", "hog", 5),
+    "royal-hog": _profile("ground", "building_rusher", "royal_hogs", 4),
+    "battle-ram": _profile("ground", "building_rusher", "battle_ram", 5),
+    "battle-ram-evolution": _profile("ground", "building_rusher", "evo_battle_ram", 5),
+    "ram-rider": _profile("ground", "building_rusher", "ram_rider", 5),
+    "wall-breaker": _profile("ground", "building_rusher", "wall_breakers", 4),
+    "wall-breaker-evolution": _profile("ground", "building_rusher", "evo_wall_breakers", 4),
+    "goblin-drill": _profile("ground", "building_rusher", "goblin_drill", 4),
+    # Tanks and tank killers.
+    "elixir-golem-big": _profile("ground", "ground_tank", "elixir_golem", 4),
+    "elixir-golem-mid": _profile("ground", "ground_tank", "elixir_golem", 3),
+    "elixir-golem-small": _profile("ground", "ground_swarm", "elixir_golem"),
+    "giant": _profile("ground", "ground_tank", "giant", 5),
+    "giant-skeleton": _profile("ground", "ground_tank", "giant_skeleton", 5),
+    "goblin-giant": _profile("ground", "ground_tank", "goblin_giant", 5),
+    "golem": _profile("ground", "ground_tank", "golem", 5),
+    "golemite": _profile("ground", "ground_tank", "golem", 3),
+    "electro-giant": _profile("ground", "ground_tank", "electro_giant", 5),
+    "mega-knight": _profile("ground", "ground_tank", "mega_knight", 5),
+    "pekka": _profile("ground", "ground_tank", "pekka", 5),
+    "royal-giant": _profile("ground", "ground_tank", "royal_giant", 5),
+    "royal-giant-evolution": _profile("ground", "ground_tank", "evo_royal_giant", 5),
+    # Ranged/support bodies.
+    "archer": _profile("ground", "ranged_support"),
+    "archer-evolution": _profile("ground", "ranged_support", "evo_archers"),
+    "archer-queen": _profile("ground", "ranged_support", "archer_queen"),
+    "bomber": _profile("ground", "ranged_support", "bomber"),
+    "bomber-evolution": _profile("ground", "ranged_support", "evo_bomber"),
+    "bowler": _profile("ground", "ranged_support", "bowler"),
+    "dart-goblin": _profile("ground", "ranged_support", "dart_goblin"),
+    "electro-wizard": _profile("ground", "ranged_support", "electro_wizard"),
+    "executioner": _profile("ground", "ranged_support", "executioner"),
+    "firecracker": _profile("ground", "ranged_support", "fire_cracker"),
+    "firecracker-evolution": _profile("ground", "ranged_support", "evo_fire_cracker"),
+    "hunter": _profile("ground", "ranged_support", "hunter"),
+    "ice-wizard": _profile("ground", "ranged_support", "ice_wizard"),
+    "little-prince": _profile("ground", "ranged_support", "little_prince"),
+    "magic-archer": _profile("ground", "ranged_support", "magic_archer"),
+    "mother-witch": _profile("ground", "ranged_support", "mother_witch"),
+    "musketeer": _profile("ground", "ranged_support"),
+    "princess": _profile("ground", "ranged_support", "princess"),
+    "witch": _profile("ground", "ranged_support", "witch"),
+    "wizard": _profile("ground", "ranged_support", "wizard"),
+    "zappy": _profile("ground", "ranged_support"),
+    # Other known ground combatants. Their kind is useful even when no narrow
+    # counter archetype is asserted.
+    **{
+        label: _profile("ground", enemy_card_id=card_id)
+        for label, card_id in {
+            "bandit": "bandit",
+            "battle-healer": "battle_healer",
+            "cannon-cart": "cannon_cart",
+            "dark-prince": "dark_prince",
+            "elite-barbarian": "elite_barbarians",
+            "fire-spirit": "fire_spirit",
+            "fisherman": "fisherman",
+            "goblin-brawler": "goblin_cage",
+            "golden-knight": "golden_knight",
+            "heal-spirit": "heal_spirit",
+            "ice-golem": "ice_golem",
+            "ice-spirit": "ice_spirit",
+            "ice-spirit-evolution": "evo_ice_spirit",
+            "knight": "knight",
+            "knight-evolution": "evo_knight",
+            "lumberjack": "lumberjack",
+            "mighty-miner": "mighty_miner",
+            "miner": "miner",
+            "mini-pekka": "mini_pekka",
+            "monk": "monk",
+            "night-witch": "night_witch",
+            "prince": "prince",
+            "royal-ghost": "royal_ghost",
+            "royal-guardian": "little_prince",
+            "skeleton-king": "skeleton_king",
+            "valkyrie": "valkyrie",
+            "valkyrie-evolution": "evo_valkyrie",
+        }.items()
+    },
+}
 
 
 @dataclass(frozen=True)
 class LaneThreat:
-    """Threat classification for one arena lane."""
+    """Temporally confirmed threat classification for one arena lane."""
 
     kind: ThreatKind
     confidence: float
     reason: str | None = None
+    archetype: ThreatArchetype = "unknown"
+    enemy_card_id: str | None = None
+    unit_label: str | None = None
 
     @classmethod
     def unknown(cls, reason: str) -> Self:
@@ -44,8 +188,6 @@ class LaneThreat:
 
 @dataclass(frozen=True)
 class ThreatObservation:
-    """Model results for both arena lanes."""
-
     left: LaneThreat
     right: LaneThreat
 
@@ -55,68 +197,122 @@ class ThreatObservation:
         return cls(left=threat, right=threat)
 
 
+@dataclass(frozen=True)
+class _Candidate:
+    threat: LaneThreat
+    priority: int
+
+    @property
+    def key(self) -> tuple[object, ...]:
+        return (
+            self.threat.kind,
+            self.threat.archetype,
+            self.threat.enemy_card_id,
+            self.threat.unit_label,
+        )
+
+
 class ThreatDetector:
-    """Classify each lane using an optional three-class OpenCV DNN model.
+    """Convert local KataCR unit detections into stable lane threats."""
 
-    The model output contract is one finite probability for each label in
-    ``MODEL_LABELS``. Invalid input, loading errors, inference errors and weak
-    predictions all degrade to ``unknown``.
-    """
-
-    def __init__(self, model_path: str | Path | None, *, confidence_threshold: float = 0.70) -> None:
-        self.confidence_threshold = confidence_threshold
-        self._net: DnnNet | None = None
-        if model_path is None:
-            return
-        path = Path(model_path)
-        if not path.is_file():
-            return
-        try:
-            self._net = cv2.dnn.readNetFromONNX(str(path))
-        except (cv2.error, OSError, ValueError):
-            self._net = None
+    def __init__(
+        self,
+        model_dir: str | Path | None,
+        *,
+        history_size: int = 3,
+        required_hits: int = 2,
+    ) -> None:
+        self._detector: UnitDetector = KataCRDetector(model_dir)
+        self.history_size = history_size
+        self.required_hits = required_hits
+        self.reset()
 
     @classmethod
-    def from_net(cls, net: DnnNet, *, confidence_threshold: float = 0.70) -> Self:
-        """Construct with an injected network, primarily for deterministic tests."""
-        detector = cls(None, confidence_threshold=confidence_threshold)
-        detector._net = net
-        return detector
+    def from_environment(cls) -> Self:
+        configured = environ.get("PYCLASHBOT_KATACR_MODEL_DIR")
+        model_dir = (
+            Path(configured).expanduser()
+            if configured
+            else Path(get_app_data_dir("py-clash-bot")).joinpath(*DEFAULT_MODEL_SUBDIR)
+        )
+        return cls(model_dir)
+
+    @classmethod
+    def from_detector(
+        cls,
+        detector: UnitDetector,
+        *,
+        history_size: int = 3,
+        required_hits: int = 2,
+    ) -> Self:
+        instance = cls(None, history_size=history_size, required_hits=required_hits)
+        instance._detector = detector
+        return instance
+
+    def reset(self) -> None:
+        self._history: dict[Lane, deque[_Candidate | None]] = {
+            "left": deque(maxlen=self.history_size),
+            "right": deque(maxlen=self.history_size),
+        }
 
     def detect(self, frame: np.ndarray) -> ThreatObservation:
-        """Return per-lane classifications for an emulator BGR frame."""
         if not isinstance(frame, np.ndarray) or frame.shape != FRAME_SHAPE or frame.dtype != np.uint8:
             return ThreatObservation.unknown("invalid frame")
-        if self._net is None:
+        if not self._detector.available:
             return ThreatObservation.unknown("model unavailable")
 
-        midpoint = frame.shape[1] // 2
-        try:
-            left = self._detect_lane(frame[:, :midpoint])
-            right = self._detect_lane(frame[:, midpoint:])
-        except (cv2.error, RuntimeError, StopIteration, TypeError, ValueError):
-            return ThreatObservation.unknown("inference failed")
-        return ThreatObservation(left=left, right=right)
+        detections = self._detector.detect(frame)
+        lane_units: dict[Lane, list[tuple[UnitDetection, UnitThreatProfile]]] = {"left": [], "right": []}
+        midpoint = frame.shape[1] / 2
+        for detection in detections:
+            center_x = (detection.box[0] + detection.box[2]) / 2
+            center_y = (detection.box[1] + detection.box[3]) / 2
+            profile = UNIT_THREAT_PROFILES.get(detection.label)
+            if detection.belong != OPPONENT_BELONG or profile is None or not (ARENA_MIN_Y <= center_y <= ARENA_MAX_Y):
+                continue
+            lane: Lane = "left" if center_x < midpoint else "right"
+            lane_units[lane].append((detection, profile))
 
-    def _detect_lane(self, lane_frame: np.ndarray) -> LaneThreat:
-        assert self._net is not None
-        blob = cv2.dnn.blobFromImage(
-            lane_frame,
-            scalefactor=1.0 / 255.0,
-            size=MODEL_INPUT_SIZE,
-            mean=(0.0, 0.0, 0.0),
-            swapRB=True,
-            crop=False,
+        return ThreatObservation(
+            left=self._observe_lane("left", lane_units["left"]),
+            right=self._observe_lane("right", lane_units["right"]),
         )
-        self._net.setInput(blob)
-        probabilities = np.asarray(self._net.forward(), dtype=np.float64).reshape(-1)
-        if probabilities.size != len(MODEL_LABELS) or not np.isfinite(probabilities).all():
-            return LaneThreat.unknown("invalid model output")
-        if (probabilities < 0.0).any() or (probabilities > 1.0).any():
-            return LaneThreat.unknown("invalid model output")
 
-        index = int(np.argmax(probabilities))
-        confidence = round(float(probabilities[index]), 6)
-        if confidence < self.confidence_threshold:
-            return LaneThreat.unknown("low confidence")
-        return LaneThreat(kind=MODEL_LABELS[index], confidence=confidence)
+    def _observe_lane(
+        self,
+        lane: Lane,
+        units: list[tuple[UnitDetection, UnitThreatProfile]],
+    ) -> LaneThreat:
+        candidate = self._build_candidate(units)
+        history = self._history[lane]
+        history.append(candidate)
+
+        counts = Counter(item.key for item in history if item is not None)
+        confirmed_keys = {key for key, count in counts.items() if count >= self.required_hits}
+        if confirmed_keys:
+            confirmed = max(
+                (item for item in history if item is not None and item.key in confirmed_keys),
+                key=lambda item: (item.priority, item.threat.confidence),
+            )
+            return confirmed.threat
+        if candidate is not None:
+            return LaneThreat.unknown("pending confirmation")
+        return LaneThreat.unknown("no supported enemy")
+
+    @staticmethod
+    def _build_candidate(units: list[tuple[UnitDetection, UnitThreatProfile]]) -> _Candidate | None:
+        if not units:
+            return None
+        detection, profile = max(units, key=lambda item: (item[1].priority, item[0].confidence))
+        kinds = {unit_profile.kind for _, unit_profile in units}
+        kind: ThreatKind = "mixed" if len(kinds) > 1 else profile.kind
+        return _Candidate(
+            threat=LaneThreat(
+                kind=kind,
+                confidence=detection.confidence,
+                archetype=profile.archetype,
+                enemy_card_id=profile.enemy_card_id if kind != "mixed" else None,
+                unit_label=detection.label,
+            ),
+            priority=profile.priority,
+        )

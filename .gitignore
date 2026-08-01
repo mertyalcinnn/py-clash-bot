@@ -11,6 +11,7 @@ __version__
 __pycache__
 recordings
 scripts/capture_output/
+models/katacr/*.onnx
 .pytest_cache/
 docs/reference/
 .claude/

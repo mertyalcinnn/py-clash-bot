@@ -8,6 +8,7 @@ from pyclashbot.bot.battle_policy import (
     BattleObservation,
     CardCandidate,
     CardRole,
+    Lane,
     PolicyState,
     ThreatArchetype,
     ThreatKind,
@@ -28,6 +29,7 @@ def _observation(
     threat_kind: ThreatKind = "ground",
     threat_archetype: ThreatArchetype = "unknown",
     enemy_card_id: str | None = None,
+    detected_threat_lane: Lane | None = None,
 ) -> BattleObservation:
     return BattleObservation(
         elapsed_s=elapsed_s,
@@ -37,6 +39,7 @@ def _observation(
         threat_kind=threat_kind,
         threat_archetype=threat_archetype,
         enemy_card_id=enemy_card_id,
+        detected_threat_lane=detected_threat_lane,
     )
 
 
@@ -107,6 +110,25 @@ def test_pressure_selects_only_target_compatible_defense(threat_kind: ThreatKind
     assert decision.action.intent == "defend"
     assert decision.action.card is not None
     assert decision.action.card.card_id == expected_card
+
+
+def test_confirmed_model_lane_overrides_noisy_activity_lane() -> None:
+    observation = _observation(
+        _card(1, "tesla", "defense"),
+        left_activity=9_000,
+        right_activity=500,
+        threat_kind="air",
+        threat_archetype="air_tank",
+        enemy_card_id="balloon",
+        detected_threat_lane="right",
+    )
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.intent == "defend"
+    assert decision.action.lane == "right"
+    assert decision.action.card is not None
+    assert decision.action.card.card_id == "tesla"
 
 
 @pytest.mark.parametrize("threat_kind", ["air", "mixed", "unknown"])
@@ -263,8 +285,8 @@ def test_capture_observation_fingerprints_every_available_slot(monkeypatch) -> N
         lambda observed_frame: (
             detected_frames.append(observed_frame)
             or ThreatObservation(
-                left=LaneThreat("air", 0.9),
-                right=LaneThreat("ground", 0.9),
+                left=LaneThreat("air", 0.9, archetype="air_tank", enemy_card_id="balloon"),
+                right=LaneThreat.unknown("no supported enemy"),
             )
         ),
     )
@@ -274,6 +296,9 @@ def test_capture_observation_fingerprints_every_available_slot(monkeypatch) -> N
     assert observation.left_activity == 8_500
     assert observation.right_activity == 900
     assert observation.threat_kind == "air"
+    assert observation.threat_archetype == "air_tank"
+    assert observation.enemy_card_id == "balloon"
+    assert observation.detected_threat_lane == "left"
     assert len(detected_frames) == 1
     assert detected_frames[0] is frame
     assert [(card.slot, card.card_id, card.role) for card in observation.candidates] == [

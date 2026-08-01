@@ -41,3 +41,12 @@
 - **NOT VERIFIED:** a real battle start/middle/end and defense-to-counter transition. BlueStacks remained on its launcher/store instead of opening Clash Royale, so the built app stayed at `Launching BlueStacks 5 (pyclashbot-136)...` and no valid match could be observed.
 
 ## Self-Check: PASSED
+
+## Local KataCR perception — 2026-08-01
+
+- Added local two-model KataCR ONNX/OpenCV unit detection with aspect-preserving letterbox, custom team-channel decoding, NMS, opponent/arena filtering, and 2-of-3 temporal confirmation.
+- Confirmed model lane/type/archetype and unambiguous card identity now reach the existing counter policy; ambiguous bodies retain unit/type facts without a fabricated source card.
+- Models are not bundled or downloaded at battle time. The explicit installer verified both SHA-256 values and placed them in the platform application-data directory; provenance and AGPL model metadata are documented.
+- Verification: focused `46 passed`; full offline root gate `132 passed, 15 deselected`; all nine lint hooks passed; type-check exit 0 with five known UI warnings.
+- Recorded BlueStacks battle-frame inference detected `barbarian` at confidence `0.716847` and confirmed left-lane `ground/ground_swarm` on the second observation. A non-battle screen's raw spell false positive failed closed to `unknown`.
+- **NOT VERIFIED:** fresh live battle action transition using the exact running app; root agent owns that final preview oracle.

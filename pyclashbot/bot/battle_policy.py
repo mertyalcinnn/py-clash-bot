@@ -60,6 +60,7 @@ class BattleObservation:
     threat_kind: ThreatKind = "ground"
     threat_archetype: ThreatArchetype = "unknown"
     enemy_card_id: str | None = None
+    detected_threat_lane: Lane | None = None
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,8 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
 
 
 def _threatened_lane(observation: BattleObservation) -> Lane | Literal["ambiguous"] | None:
+    if observation.detected_threat_lane is not None:
+        return observation.detected_threat_lane
     highest_activity = max(observation.left_activity, observation.right_activity)
     if highest_activity < PRESSURE_ACTIVITY_THRESHOLD:
         return None

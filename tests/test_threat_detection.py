@@ -1,81 +1,141 @@
+from collections.abc import Iterable
 from pathlib import Path
 
 import numpy as np
 
 from pyclashbot.bot.threat_detection import LaneThreat, ThreatDetector, ThreatObservation
+from pyclashbot.detection.katacr_detector import UnitDetection
 
 
-class FakeNet:
-    def __init__(self, outputs: list[np.ndarray]) -> None:
+def _unit(
+    label: str,
+    *,
+    belong: int = 1,
+    confidence: float = 0.9,
+    center: tuple[float, float] = (100, 300),
+) -> UnitDetection:
+    x, y = center
+    return UnitDetection(label, confidence, belong, (x - 10, y - 10, x + 10, y + 10))
+
+
+class FakeDetector:
+    available = True
+
+    def __init__(self, outputs: Iterable[tuple[UnitDetection, ...]]) -> None:
         self.outputs = iter(outputs)
-        self.inputs: list[np.ndarray] = []
 
-    def setInput(self, blob: np.ndarray) -> None:  # noqa: N802 - OpenCV API
-        self.inputs.append(blob)
-
-    def forward(self) -> np.ndarray:
+    def detect(self, frame: np.ndarray) -> tuple[UnitDetection, ...]:
+        del frame
         return next(self.outputs)
 
 
-def test_missing_model_returns_unknown_for_both_lanes(tmp_path: Path) -> None:
-    detector = ThreatDetector(tmp_path / "missing.onnx")
+def test_missing_model_pair_returns_unknown_for_both_lanes(tmp_path: Path) -> None:
+    detector = ThreatDetector(tmp_path)
 
     result = detector.detect(np.zeros((633, 419, 3), dtype=np.uint8))
 
     assert result == ThreatObservation.unknown("model unavailable")
 
 
-def test_model_classifies_each_lane_independently() -> None:
-    net = FakeNet(
-        [
-            np.array([[0.91, 0.06, 0.03]], dtype=np.float32),
-            np.array([[0.02, 0.08, 0.90]], dtype=np.float32),
-        ]
+def test_exact_enemy_card_requires_two_of_three_frames() -> None:
+    raw = FakeDetector([(_unit("balloon"),), (_unit("balloon"),)])
+    detector = ThreatDetector.from_detector(raw)
+    frame = np.zeros((633, 419, 3), dtype=np.uint8)
+
+    first = detector.detect(frame)
+    second = detector.detect(frame)
+
+    assert first.left == LaneThreat.unknown("pending confirmation")
+    assert second.left == LaneThreat(
+        kind="air",
+        confidence=0.9,
+        archetype="air_tank",
+        enemy_card_id="balloon",
+        unit_label="balloon",
     )
-    detector = ThreatDetector.from_net(net, confidence_threshold=0.70)
-
-    result = detector.detect(np.zeros((633, 419, 3), dtype=np.uint8))
-
-    assert result.left == LaneThreat("air", 0.91, None)
-    assert result.right == LaneThreat("mixed", 0.90, None)
-    assert len(net.inputs) == 2
+    assert second.right == LaneThreat.unknown("no supported enemy")
 
 
-def test_low_confidence_and_nan_outputs_are_unknown() -> None:
-    net = FakeNet(
-        [
-            np.array([[0.40, 0.35, 0.25]], dtype=np.float32),
-            np.array([[np.nan, 0.90, 0.10]], dtype=np.float32),
-        ]
+def test_confirmation_allows_one_missed_frame_in_history_window() -> None:
+    raw = FakeDetector([(_unit("giant"),), (), (_unit("giant"),)])
+    detector = ThreatDetector.from_detector(raw)
+    frame = np.zeros((633, 419, 3), dtype=np.uint8)
+
+    detector.detect(frame)
+    detector.detect(frame)
+    result = detector.detect(frame)
+
+    assert result.left.kind == "ground"
+    assert result.left.enemy_card_id == "giant"
+
+
+def test_friendly_and_non_arena_detections_are_ignored() -> None:
+    units = (
+        _unit("balloon", belong=0),
+        _unit("giant", center=(100, 540)),
     )
-    detector = ThreatDetector.from_net(net, confidence_threshold=0.70)
+    detector = ThreatDetector.from_detector(FakeDetector([units, units]))
+    frame = np.zeros((633, 419, 3), dtype=np.uint8)
 
-    result = detector.detect(np.zeros((633, 419, 3), dtype=np.uint8))
+    detector.detect(frame)
+    result = detector.detect(frame)
 
-    assert result.left.kind == "unknown"
-    assert result.left.reason == "low confidence"
-    assert result.right.kind == "unknown"
-    assert result.right.reason == "invalid model output"
+    assert result == ThreatObservation.unknown("no supported enemy")
 
 
-def test_wrong_frame_shape_never_calls_model_and_returns_unknown() -> None:
-    net = FakeNet([])
-    detector = ThreatDetector.from_net(net)
+def test_ambiguous_unit_reports_combat_type_without_inventing_card_source() -> None:
+    units = (_unit("bat", center=(320, 250)),)
+    detector = ThreatDetector.from_detector(FakeDetector([units, units]))
+    frame = np.zeros((633, 419, 3), dtype=np.uint8)
+
+    detector.detect(frame)
+    result = detector.detect(frame)
+
+    assert result.right.kind == "air"
+    assert result.right.archetype == "air_swarm"
+    assert result.right.enemy_card_id is None
+    assert result.right.unit_label == "bat"
+
+
+def test_air_and_ground_in_same_lane_are_mixed_without_single_card_override() -> None:
+    units = (_unit("balloon"), _unit("giant", confidence=0.85))
+    detector = ThreatDetector.from_detector(FakeDetector([units, units]))
+    frame = np.zeros((633, 419, 3), dtype=np.uint8)
+
+    detector.detect(frame)
+    result = detector.detect(frame)
+
+    assert result.left.kind == "mixed"
+    assert result.left.enemy_card_id is None
+
+
+def test_unsupported_objects_and_newer_unknowns_fail_closed() -> None:
+    units = (_unit("king-tower"), _unit("future-hero"))
+    detector = ThreatDetector.from_detector(FakeDetector([units, units]))
+    frame = np.zeros((633, 419, 3), dtype=np.uint8)
+
+    detector.detect(frame)
+    result = detector.detect(frame)
+
+    assert result == ThreatObservation.unknown("no supported enemy")
+
+
+def test_reset_requires_fresh_temporal_confirmation() -> None:
+    raw = FakeDetector([(_unit("hog-rider"),), (_unit("hog-rider"),), (_unit("hog-rider"),)])
+    detector = ThreatDetector.from_detector(raw)
+    frame = np.zeros((633, 419, 3), dtype=np.uint8)
+
+    detector.detect(frame)
+    assert detector.detect(frame).left.enemy_card_id == "hog"
+    detector.reset()
+
+    assert detector.detect(frame).left == LaneThreat.unknown("pending confirmation")
+
+
+def test_invalid_frame_returns_unknown_without_calling_detector() -> None:
+    raw = FakeDetector([])
+    detector = ThreatDetector.from_detector(raw)
 
     result = detector.detect(np.zeros((633, 419), dtype=np.uint8))
 
     assert result == ThreatObservation.unknown("invalid frame")
-    assert net.inputs == []
-
-
-def test_forward_failure_returns_unknown_without_crashing() -> None:
-    class BrokenNet:
-        def setInput(self, blob: np.ndarray) -> None:  # noqa: N802 - OpenCV API
-            del blob
-
-        def forward(self) -> np.ndarray:
-            raise RuntimeError("bad model")
-
-    result = ThreatDetector.from_net(BrokenNet()).detect(np.zeros((633, 419, 3), dtype=np.uint8))
-
-    assert result == ThreatObservation.unknown("inference failed")
