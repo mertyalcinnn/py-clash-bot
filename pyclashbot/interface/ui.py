@@ -7,6 +7,7 @@ import tkinter.filedialog
 import webbrowser
 from collections.abc import Callable
 from pathlib import Path
+from queue import Empty, SimpleQueue
 from tkinter import messagebox
 from typing import TYPE_CHECKING
 
@@ -133,6 +134,7 @@ _GITHUB_PROJECT_URL = "https://github.com/pyclashbot/py-clash-bot"
 _UPLOAD_RECORDINGS_URL = "https://www.royaletrainer.com/upload"
 # How often the "recordings using N GB" note recomputes folder size (ms).
 _RECORDINGS_SIZE_REFRESH_MS = 3 * 60 * 1000  # 3 minutes
+_RECORDINGS_SIZE_POLL_MS = 250
 _DISCORD_BRAND = "#5865F2"
 _GITHUB_BRAND = "#238636"
 _DISCORD_BUTTON_STYLE = "App.Discord.TButton"
@@ -181,6 +183,7 @@ class PyClashBotUI(ttk.Window):
         self._traces: list[tuple[tk.Variable, str]] = []
         self._suspend_traces = 0
         self._button_state = "idle"
+        self._recordings_size_results: SimpleQueue[float] = SimpleQueue()
         self.deck_var: ttk.StringVar | None = None
         self.max_deck_var: ttk.StringVar | None = None
         self.max_account_var: ttk.StringVar | None = None
@@ -1291,6 +1294,7 @@ class PyClashBotUI(ttk.Window):
         )
         self.recordings_size_label.pack(anchor="center", pady=(6, 0))
         self._schedule_recordings_size_refresh()
+        self._poll_recordings_size_results()
 
         links_frame = self._section_labelframe(content, "Links")
         links_frame.pack(fill=X)
@@ -1592,9 +1596,18 @@ class PyClashBotUI(ttk.Window):
             except OSError:
                 return
             gb = total / (1024**3)
-            self.after(0, lambda: self._set_recordings_size_text(gb))
+            self._recordings_size_results.put(gb)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _poll_recordings_size_results(self) -> None:
+        """Apply worker results and keep every Tk operation on the UI thread."""
+        try:
+            while True:
+                self._set_recordings_size_text(self._recordings_size_results.get_nowait())
+        except Empty:
+            pass
+        self.after(_RECORDINGS_SIZE_POLL_MS, self._poll_recordings_size_results)
 
     def _set_recordings_size_text(self, gb: float) -> None:
         label = getattr(self, "recordings_size_label", None)
