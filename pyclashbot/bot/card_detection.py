@@ -1,11 +1,15 @@
 import random
 import time
 from collections import Counter
+from os import environ
 
 import numpy
 
 from pyclashbot.bot.battle_policy import BattleObservation, CardCandidate, classify_card_role
 from pyclashbot.bot.coords import CHAMPION_ABILITY_DISMISS_COORD
+from pyclashbot.bot.threat_detection import ThreatDetector
+
+THREAT_DETECTOR = ThreatDetector(environ.get("PYCLASHBOT_THREAT_MODEL"))
 
 # Placement profiles: where on screen to tap (left/right), not card role in battle.
 # Shared arena zones use zone_* keys; card-named keys stay when only that card (or its evo) uses the region.
@@ -11818,11 +11822,20 @@ def capture_battle_observation(emulator, elapsed_s: float) -> BattleObservation:
         )
 
     left_activity, right_activity = get_lane_activity()
+    assert battle_iar is not None, "battle screenshot must exist before threat detection"
+    threat_observation = THREAT_DETECTOR.detect(battle_iar)
+    if abs(left_activity - right_activity) < 1_000:
+        threat_kind = "unknown"
+    elif left_activity > right_activity:
+        threat_kind = threat_observation.left.kind
+    else:
+        threat_kind = threat_observation.right.kind
     return BattleObservation(
         elapsed_s=elapsed_s,
         left_activity=left_activity,
         right_activity=right_activity,
         candidates=tuple(candidates),
+        threat_kind=threat_kind,
     )
 
 

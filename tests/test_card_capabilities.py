@@ -9,7 +9,12 @@ from pyclashbot.bot.card_capabilities import (
 def test_capabilities_are_immutable() -> None:
     capabilities = get_card_capabilities("tesla")
 
-    assert capabilities == CardCapabilities(targets_air=True, targets_ground=True, defensive=True)
+    assert capabilities == CardCapabilities(
+        targets_air=True,
+        targets_ground=True,
+        defensive=True,
+        kite=True,
+    )
     with pytest.raises(FrozenInstanceError):
         setattr(capabilities, "targets_air", False)
 
@@ -25,6 +30,8 @@ def test_unknown_card_is_conservative() -> None:
     assert not UNKNOWN_CAPABILITIES.targets_air
     assert not UNKNOWN_CAPABILITIES.targets_ground
     assert not UNKNOWN_CAPABILITIES.defensive
+
+
 from dataclasses import FrozenInstanceError
 
 import pytest

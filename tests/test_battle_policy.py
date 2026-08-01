@@ -9,9 +9,11 @@ from pyclashbot.bot.battle_policy import (
     CardCandidate,
     CardRole,
     PolicyState,
+    ThreatArchetype,
     ThreatKind,
     choose_action,
 )
+from pyclashbot.bot.threat_detection import LaneThreat, ThreatObservation
 
 
 def _card(slot: int, card_id: str, role: CardRole) -> CardCandidate:
@@ -24,6 +26,8 @@ def _observation(
     left_activity: float = 0,
     right_activity: float = 0,
     threat_kind: ThreatKind = "ground",
+    threat_archetype: ThreatArchetype = "unknown",
+    enemy_card_id: str | None = None,
 ) -> BattleObservation:
     return BattleObservation(
         elapsed_s=elapsed_s,
@@ -31,6 +35,8 @@ def _observation(
         right_activity=right_activity,
         candidates=cards,
         threat_kind=threat_kind,
+        threat_archetype=threat_archetype,
+        enemy_card_id=enemy_card_id,
     )
 
 
@@ -116,6 +122,54 @@ def test_incompatible_or_unverified_cards_hold_under_pressure(threat_kind: Threa
 
     assert decision.action.intent == "hold"
     assert decision.action.card is None
+    assert decision.next_state.previous_threatened_lane is None
+
+
+@pytest.mark.parametrize(
+    ("threat_kind", "threat_archetype", "cards", "expected_card"),
+    [
+        ("air", "air_swarm", ((0, "mega_minion", "support"), (1, "baby_dragon", "support")), "baby_dragon"),
+        ("ground", "ground_swarm", ((0, "mini_pekka", "defense"), (1, "valkyrie", "defense")), "valkyrie"),
+        ("ground", "ground_tank", ((0, "valkyrie", "defense"), (1, "mini_pekka", "defense")), "mini_pekka"),
+        ("ground", "building_rusher", ((0, "mini_pekka", "defense"), (1, "cannon", "defense")), "cannon"),
+        ("mixed", "inferno", ((0, "musketeer", "support"), (1, "electro_wizard", "support")), "electro_wizard"),
+    ],
+)
+def test_threat_archetype_prefers_its_explicit_counter(
+    threat_kind: ThreatKind,
+    threat_archetype: ThreatArchetype,
+    cards: tuple[tuple[int, str, CardRole], ...],
+    expected_card: str,
+) -> None:
+    observation = _observation(
+        *(_card(slot, card_id, role) for slot, card_id, role in cards),
+        left_activity=9_000,
+        threat_kind=threat_kind,
+        threat_archetype=threat_archetype,
+    )
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.intent == "defend"
+    assert decision.action.card is not None
+    assert decision.action.card.card_id == expected_card
+
+
+def test_detected_enemy_card_drives_counter_without_separate_threat_labels() -> None:
+    observation = _observation(
+        _card(0, "mega_minion", "support"),
+        _card(1, "baby_dragon", "support"),
+        left_activity=9_000,
+        threat_kind="unknown",
+        enemy_card_id="minion_horde",
+    )
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.intent == "defend"
+    assert decision.action.card is not None
+    assert decision.action.card.card_id == "baby_dragon"
+    assert "air/air_swarm" in decision.action.reason
 
 
 def test_cleared_pressure_transitions_to_counter_push() -> None:
@@ -197,14 +251,31 @@ def test_tie_break_is_deterministic_and_fresh_state_resets_history() -> None:
 
 def test_capture_observation_fingerprints_every_available_slot(monkeypatch) -> None:
     card_ids = {1: "cannon", 3: "hog"}
+    frame = numpy.zeros((633, 419, 3), dtype=numpy.uint8)
+    detected_frames = []
+    monkeypatch.setattr(cd, "battle_iar", frame)
     monkeypatch.setattr(cd, "check_which_cards_are_available", lambda emulator: [1, 3])
     monkeypatch.setattr(cd, "identify_hand_cards", lambda emulator, slot: card_ids[slot])
     monkeypatch.setattr(cd, "get_lane_activity", lambda: (8_500.0, 900.0))
+    monkeypatch.setattr(
+        cd.THREAT_DETECTOR,
+        "detect",
+        lambda observed_frame: (
+            detected_frames.append(observed_frame)
+            or ThreatObservation(
+                left=LaneThreat("air", 0.9),
+                right=LaneThreat("ground", 0.9),
+            )
+        ),
+    )
 
     observation = cd.capture_battle_observation(object(), elapsed_s=32)
 
     assert observation.left_activity == 8_500
     assert observation.right_activity == 900
+    assert observation.threat_kind == "air"
+    assert len(detected_frames) == 1
+    assert detected_frames[0] is frame
     assert [(card.slot, card.card_id, card.role) for card in observation.candidates] == [
         (1, "cannon", "defense"),
         (3, "hog", "push"),

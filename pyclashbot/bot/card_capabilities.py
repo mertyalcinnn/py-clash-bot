@@ -11,6 +11,9 @@ class CardCapabilities:
     targets_ground: bool = False
     splash: bool = False
     defensive: bool = False
+    anti_tank: bool = False
+    reset: bool = False
+    kite: bool = False
 
 
 UNKNOWN_CAPABILITIES = CardCapabilities()
@@ -20,14 +23,14 @@ UNKNOWN_CAPABILITIES = CardCapabilities()
 _CAPABILITIES: dict[str, CardCapabilities] = {
     # Ground-only answers.
     "barbarians": CardCapabilities(targets_ground=True, defensive=True),
-    "bomb_tower": CardCapabilities(targets_ground=True, splash=True, defensive=True),
+    "bomb_tower": CardCapabilities(targets_ground=True, splash=True, defensive=True, kite=True),
     "bomber": CardCapabilities(targets_ground=True, splash=True, defensive=True),
-    "cannon": CardCapabilities(targets_ground=True, defensive=True),
+    "cannon": CardCapabilities(targets_ground=True, defensive=True, anti_tank=True, kite=True),
     "dark_prince": CardCapabilities(targets_ground=True, splash=True, defensive=True),
     "goblins": CardCapabilities(targets_ground=True, defensive=True),
     "knight": CardCapabilities(targets_ground=True, defensive=True),
-    "mini_pekka": CardCapabilities(targets_ground=True, defensive=True),
-    "pekka": CardCapabilities(targets_ground=True, defensive=True),
+    "mini_pekka": CardCapabilities(targets_ground=True, defensive=True, anti_tank=True),
+    "pekka": CardCapabilities(targets_ground=True, defensive=True, anti_tank=True),
     "skeleton_army": CardCapabilities(targets_ground=True, defensive=True),
     "tombstone": CardCapabilities(targets_ground=True, defensive=True),
     "valkyrie": CardCapabilities(targets_ground=True, splash=True, defensive=True),
@@ -35,12 +38,18 @@ _CAPABILITIES: dict[str, CardCapabilities] = {
     "archers": CardCapabilities(targets_air=True, targets_ground=True, defensive=True),
     "arrows": CardCapabilities(targets_air=True, targets_ground=True, splash=True, defensive=True),
     "baby_dragon": CardCapabilities(targets_air=True, targets_ground=True, splash=True, defensive=True),
-    "electro_wizard": CardCapabilities(targets_air=True, targets_ground=True, defensive=True),
+    "electro_wizard": CardCapabilities(targets_air=True, targets_ground=True, defensive=True, reset=True),
     "fireball": CardCapabilities(targets_air=True, targets_ground=True, splash=True, defensive=True),
     "fire_cracker": CardCapabilities(targets_air=True, targets_ground=True, splash=True, defensive=True),
     "hunter": CardCapabilities(targets_air=True, targets_ground=True, splash=True, defensive=True),
     "ice_wizard": CardCapabilities(targets_air=True, targets_ground=True, splash=True, defensive=True),
-    "inferno_tower": CardCapabilities(targets_air=True, targets_ground=True, defensive=True),
+    "inferno_tower": CardCapabilities(
+        targets_air=True,
+        targets_ground=True,
+        defensive=True,
+        anti_tank=True,
+        kite=True,
+    ),
     "magic_archer": CardCapabilities(targets_air=True, targets_ground=True, splash=True, defensive=True),
     "mega_minion": CardCapabilities(targets_air=True, targets_ground=True, defensive=True),
     "minion_horde": CardCapabilities(targets_air=True, targets_ground=True, defensive=True),
@@ -49,10 +58,16 @@ _CAPABILITIES: dict[str, CardCapabilities] = {
     "phoenix": CardCapabilities(targets_air=True, targets_ground=True, defensive=True),
     "skeleton_dragons": CardCapabilities(targets_air=True, targets_ground=True, splash=True, defensive=True),
     "spear_goblins": CardCapabilities(targets_air=True, targets_ground=True, defensive=True),
-    "tesla": CardCapabilities(targets_air=True, targets_ground=True, defensive=True),
+    "tesla": CardCapabilities(targets_air=True, targets_ground=True, defensive=True, kite=True),
     "wizard": CardCapabilities(targets_air=True, targets_ground=True, splash=True, defensive=True),
-    "zappies": CardCapabilities(targets_air=True, targets_ground=True, defensive=True),
-    "zap": CardCapabilities(targets_air=True, targets_ground=True, splash=True, defensive=True),
+    "zappies": CardCapabilities(targets_air=True, targets_ground=True, defensive=True, reset=True),
+    "zap": CardCapabilities(
+        targets_air=True,
+        targets_ground=True,
+        splash=True,
+        defensive=True,
+        reset=True,
+    ),
 }
 
 
