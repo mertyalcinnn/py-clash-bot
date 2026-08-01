@@ -554,6 +554,13 @@ _PHASE_THRESHOLDS_2V2 = {
     "triple": (9000, 16000),
 }
 
+TACTICAL_1V1_MODES = frozenset({"Classic 1v1", "Trophy Road"})
+
+
+def uses_tactical_policy(fight_mode: str) -> bool:
+    """Return whether a battle mode uses threat-aware card selection."""
+    return fight_mode in TACTICAL_1V1_MODES
+
 
 class BattleStrategy:
     """Manages battle timing and elixir selection strategy.
@@ -680,7 +687,7 @@ def _fight_loop(
             continue
 
         play_start_time = time.time()
-        if fight_mode == "Classic 1v1":
+        if uses_tactical_policy(fight_mode):
             decision = play_tactical_action(
                 emulator,
                 logger,

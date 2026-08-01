@@ -268,10 +268,7 @@ def _non_maximum_suppression(
         remaining = [
             candidate
             for candidate in remaining
-            if (
-                not class_agnostic
-                and (candidate.label != chosen.label or candidate.belong != chosen.belong)
-            )
+            if (not class_agnostic and (candidate.label != chosen.label or candidate.belong != chosen.belong))
             or _intersection_over_union(chosen, candidate) <= threshold
         ]
     return kept

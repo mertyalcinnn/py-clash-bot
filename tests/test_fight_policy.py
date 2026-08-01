@@ -63,6 +63,15 @@ def test_explicit_emote_opt_in_reaches_worker_job() -> None:
     assert app.make_job_dictionary({field.value: True})[field.value] is True
 
 
+@pytest.mark.parametrize("fight_mode", ["Classic 1v1", "Trophy Road"])
+def test_both_1v1_modes_use_threat_aware_tactical_policy(fight_mode: str) -> None:
+    assert fight.uses_tactical_policy(fight_mode) is True
+
+
+def test_2v2_keeps_existing_non_tactical_loop() -> None:
+    assert fight.uses_tactical_policy("Classic 2v2") is False
+
+
 @pytest.mark.parametrize(("setting", "expected"), [(None, False), (True, True)])
 def test_fight_state_passes_emote_setting_to_battle_loop(
     monkeypatch: pytest.MonkeyPatch,
