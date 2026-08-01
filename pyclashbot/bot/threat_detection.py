@@ -26,8 +26,10 @@ Lane = Literal["left", "right"]
 
 FRAME_SHAPE = (633, 419, 3)
 OPPONENT_BELONG = 1
+FRIENDLY_BELONG = 0
 ARENA_MIN_Y = 45
 ARENA_MAX_Y = 500
+FRIENDLY_PUSH_MAX_Y = 360
 DEFAULT_MODEL_SUBDIR = ("models", "katacr")
 
 
@@ -190,6 +192,8 @@ class LaneThreat:
 class ThreatObservation:
     left: LaneThreat
     right: LaneThreat
+    friendly_left_strength: int = 0
+    friendly_right_strength: int = 0
 
     @classmethod
     def unknown(cls, reason: str) -> Self:
@@ -263,19 +267,25 @@ class ThreatDetector:
 
         detections = self._detector.detect(frame)
         lane_units: dict[Lane, list[tuple[UnitDetection, UnitThreatProfile]]] = {"left": [], "right": []}
+        friendly_strength: dict[Lane, int] = {"left": 0, "right": 0}
         midpoint = frame.shape[1] / 2
         for detection in detections:
             center_x = (detection.box[0] + detection.box[2]) / 2
             center_y = (detection.box[1] + detection.box[3]) / 2
             profile = UNIT_THREAT_PROFILES.get(detection.label)
-            if detection.belong != OPPONENT_BELONG or profile is None or not (ARENA_MIN_Y <= center_y <= ARENA_MAX_Y):
+            if profile is None or not (ARENA_MIN_Y <= center_y <= ARENA_MAX_Y):
                 continue
             lane: Lane = "left" if center_x < midpoint else "right"
-            lane_units[lane].append((detection, profile))
+            if detection.belong == OPPONENT_BELONG:
+                lane_units[lane].append((detection, profile))
+            elif detection.belong == FRIENDLY_BELONG and center_y <= FRIENDLY_PUSH_MAX_Y:
+                friendly_strength[lane] += 1
 
         return ThreatObservation(
             left=self._observe_lane("left", lane_units["left"]),
             right=self._observe_lane("right", lane_units["right"]),
+            friendly_left_strength=friendly_strength["left"],
+            friendly_right_strength=friendly_strength["right"],
         )
 
     def _observe_lane(

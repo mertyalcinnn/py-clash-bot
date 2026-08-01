@@ -4,6 +4,7 @@ import pytest
 
 from pyclashbot import __main__ as app
 from pyclashbot.bot import fight, states
+from pyclashbot.bot.battle_policy import BattleAction, PolicyDecision, PolicyState
 from pyclashbot.interface import config, ui
 from pyclashbot.interface.enums import UIField
 from pyclashbot.utils.logger import Logger
@@ -21,6 +22,9 @@ class FakeEmulator:
 
 
 class FakeLogger:
+    def __init__(self) -> None:
+        self.cards_played = 0
+
     def log(self, _message: str) -> None:
         pass
 
@@ -29,6 +33,41 @@ class FakeLogger:
 
     def change_status(self, status: str) -> None:
         pass
+
+    def get_cards_played(self) -> int:
+        return self.cards_played
+
+
+def test_tactical_loop_decides_before_any_elixir_wait_and_reobserves_after_hold(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    in_battle = iter((True, False))
+    calls: list[str] = []
+    sleeps: list[float] = []
+    hold = PolicyDecision(
+        BattleAction("hold", None, None, "reserve"),
+        PolicyState(),
+    )
+    monkeypatch.setattr(fight, "create_default_bridge_iar", lambda _emulator: None)
+    monkeypatch.setattr(fight, "_maybe_start_fight_recording", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(fight, "check_for_in_battle_with_delay", lambda _emulator: next(in_battle))
+    monkeypatch.setattr(fight, "check_if_battle_has_ended", lambda _emulator: True)
+    monkeypatch.setattr(
+        fight,
+        "play_tactical_action",
+        lambda *_args, **_kwargs: calls.append("decision") or hold,
+    )
+    monkeypatch.setattr(
+        fight,
+        "wait_for_elixir",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("tactical loop waited before deciding")),
+    )
+    monkeypatch.setattr(fight, "stop_fight_capture", lambda: None)
+    monkeypatch.setattr(fight.time, "sleep", sleeps.append)
+
+    assert fight._fight_loop(object(), _logger(), False, "Trophy Road") is True
+    assert calls == ["decision"]
+    assert fight.TACTICAL_POLL_INTERVAL_S in sleeps
 
 
 def _logger() -> Logger:

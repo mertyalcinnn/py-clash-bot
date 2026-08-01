@@ -154,6 +154,19 @@ ELIXIR_COORDS = [
 ELIXIR_COLOR = [240, 137, 244]
 
 
+def count_elixir_in_frame(iar: numpy.ndarray) -> int:
+    """Estimate current elixir from the highest filled segment in one frame."""
+    if not isinstance(iar, numpy.ndarray) or iar.ndim != 3:
+        return 0
+    current = 0
+    for amount, (y, x) in enumerate(ELIXIR_COORDS, start=1):
+        if y >= iar.shape[0] or x >= iar.shape[1]:
+            continue
+        if pixel_is_equal(iar[y, x], ELIXIR_COLOR, tol=65):
+            current = amount
+    return current
+
+
 def count_elixir(emulator, elixir_count) -> bool:
     """Method to check for 4 elixir during a battle"""
     iar = emulator.screenshot()

@@ -555,6 +555,8 @@ _PHASE_THRESHOLDS_2V2 = {
 }
 
 TACTICAL_1V1_MODES = frozenset({"Classic 1v1", "Trophy Road"})
+TACTICAL_POLL_INTERVAL_S = 0.5
+TACTICAL_PLAY_SETTLE_S = 0.25
 
 
 def uses_tactical_policy(fight_mode: str) -> bool:
@@ -651,7 +653,24 @@ def _fight_loop(
             continue
 
         battle_detection_lost_count = 0
-        # debug screenshot saving removed from production
+        if uses_tactical_policy(fight_mode):
+            decision = play_tactical_action(
+                emulator,
+                logger,
+                recording_flag,
+                battle_strategy.get_elapsed_time(),
+                policy_state,
+                emote_policy,
+            )
+            if decision is None:
+                logger.change_status("Failed to apply tactical decision, retrying...")
+                time.sleep(TACTICAL_POLL_INTERVAL_S)
+                continue
+
+            policy_state = decision.next_state
+            delay = TACTICAL_POLL_INTERVAL_S if decision.action.intent == "hold" else TACTICAL_PLAY_SETTLE_S
+            time.sleep(delay)
+            continue
 
         # Get elixir amount and thresholds based on current battle phase
         elixir_amount = battle_strategy.select_elixir_amount()
@@ -687,20 +706,7 @@ def _fight_loop(
             continue
 
         play_start_time = time.time()
-        if uses_tactical_policy(fight_mode):
-            decision = play_tactical_action(
-                emulator,
-                logger,
-                recording_flag,
-                battle_strategy.get_elapsed_time(),
-                policy_state,
-                emote_policy,
-            )
-            if decision is None:
-                logger.change_status("Failed to apply tactical decision, retrying...")
-            else:
-                policy_state = decision.next_state
-        elif play_a_card(emulator, logger, recording_flag, battle_strategy, emote_policy) is False:
+        if play_a_card(emulator, logger, recording_flag, battle_strategy, emote_policy) is False:
             logger.change_status("Failed to play a card, retrying...")
         # play_time_taken = str(time.time() - play_start_time)[:4]
         logger.change_status(

@@ -5,7 +5,9 @@ from collections import Counter
 import numpy
 
 from pyclashbot.bot.battle_policy import BattleObservation, CardCandidate, Lane, classify_card_role
+from pyclashbot.bot.card_costs import get_card_elixir_cost
 from pyclashbot.bot.coords import CHAMPION_ABILITY_DISMISS_COORD
+from pyclashbot.bot.state_detect import count_elixir_in_frame
 from pyclashbot.bot.threat_detection import ThreatDetector
 
 THREAT_DETECTOR = ThreatDetector.from_environment()
@@ -11808,6 +11810,8 @@ def get_lane_activity() -> tuple[float, float]:
 def capture_battle_observation(emulator, elapsed_s: float) -> BattleObservation:
     """Capture one screenshot and adapt its available hand and lane activity for the policy."""
     available_slots = check_which_cards_are_available(emulator)
+    assert battle_iar is not None, "battle screenshot must exist before elixir detection"
+    current_elixir = count_elixir_in_frame(battle_iar)
     candidates = []
     for slot in available_slots:
         card_id = identify_hand_cards(emulator, slot)
@@ -11818,11 +11822,11 @@ def capture_battle_observation(emulator, elapsed_s: float) -> BattleObservation:
                 card_id=card_id,
                 card_group=card_group,
                 role=classify_card_role(card_group),
+                elixir_cost=get_card_elixir_cost(card_id, current_elixir=current_elixir),
             ),
         )
 
     left_activity, right_activity = get_lane_activity()
-    assert battle_iar is not None, "battle screenshot must exist before threat detection"
     threat_observation = THREAT_DETECTOR.detect(battle_iar)
     left_confirmed = threat_observation.left.kind != "unknown"
     right_confirmed = threat_observation.right.kind != "unknown"
@@ -11841,6 +11845,16 @@ def capture_battle_observation(emulator, elapsed_s: float) -> BattleObservation:
         lane_threat = threat_observation.left
     else:
         lane_threat = threat_observation.right
+    friendly_push_lane: Lane | None = None
+    friendly_push_strength = max(
+        threat_observation.friendly_left_strength,
+        threat_observation.friendly_right_strength,
+    )
+    if friendly_push_strength > 0:
+        if threat_observation.friendly_left_strength > threat_observation.friendly_right_strength:
+            friendly_push_lane = "left"
+        elif threat_observation.friendly_right_strength > threat_observation.friendly_left_strength:
+            friendly_push_lane = "right"
     return BattleObservation(
         elapsed_s=elapsed_s,
         left_activity=left_activity,
@@ -11850,6 +11864,9 @@ def capture_battle_observation(emulator, elapsed_s: float) -> BattleObservation:
         threat_archetype=lane_threat.archetype if lane_threat is not None else "unknown",
         enemy_card_id=lane_threat.enemy_card_id if lane_threat is not None else None,
         detected_threat_lane=detected_threat_lane,
+        current_elixir=current_elixir,
+        friendly_push_lane=friendly_push_lane,
+        friendly_push_strength=friendly_push_strength if friendly_push_lane is not None else 0,
     )
 
 

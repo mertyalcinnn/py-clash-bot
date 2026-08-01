@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from pyclashbot.bot.card_capabilities import get_card_capabilities
+from pyclashbot.bot.card_costs import get_card_elixir_cost
 from pyclashbot.bot.card_matchups import get_enemy_card_profile
 
 CardRole = Literal["defense", "support", "push"]
@@ -24,6 +25,9 @@ ThreatArchetype = Literal[
 PRESSURE_ACTIVITY_THRESHOLD = 6_000
 LANE_DOMINANCE_MARGIN = 1_000
 RECENT_SLOT_LIMIT = 3
+EMERGENCY_DEFENSE_RESERVE = 0
+FRIENDLY_PUSH_SUPPORT_RESERVE = 2
+QUIET_OFFENSE_RESERVE = 3
 
 _DEFENSE_GROUPS = frozenset(
     {
@@ -47,6 +51,7 @@ class CardCandidate:
     card_id: str
     card_group: str
     role: CardRole
+    elixir_cost: int | None = None
 
 
 @dataclass(frozen=True)
@@ -61,6 +66,9 @@ class BattleObservation:
     threat_archetype: ThreatArchetype = "unknown"
     enemy_card_id: str | None = None
     detected_threat_lane: Lane | None = None
+    current_elixir: int = 10
+    friendly_push_lane: Lane | None = None
+    friendly_push_strength: int = 0
 
 
 @dataclass(frozen=True)
@@ -122,6 +130,7 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
             threat_kind,
             threat_archetype,
             state,
+            observation.current_elixir,
         )
         if card is None:
             return _decision(
@@ -152,8 +161,50 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
             previous_threatened_lane=threatened_lane,
         )
 
+    if observation.friendly_push_lane is not None and observation.friendly_push_strength > 0:
+        card = _choose_candidate(
+            observation.candidates,
+            ("support",),
+            state,
+            current_elixir=observation.current_elixir,
+            reserve=FRIENDLY_PUSH_SUPPORT_RESERVE,
+        )
+        if card is None:
+            return _decision(
+                BattleAction(
+                    intent="hold",
+                    card=None,
+                    lane=observation.friendly_push_lane,
+                    reason=(
+                        "Friendly push is active but no verified support card preserves "
+                        f"the {FRIENDLY_PUSH_SUPPORT_RESERVE} elixir reserve — holding"
+                    ),
+                ),
+                state,
+                previous_threatened_lane=None,
+            )
+        return _decision(
+            BattleAction(
+                intent="support",
+                card=card,
+                lane=observation.friendly_push_lane,
+                reason=(
+                    f"Supporting the friendly {observation.friendly_push_lane}-lane push "
+                    f"with {card.card_id} while preserving {FRIENDLY_PUSH_SUPPORT_RESERVE} elixir"
+                ),
+            ),
+            state,
+            previous_threatened_lane=None,
+        )
+
     if state.previous_threatened_lane is not None:
-        card = _choose_candidate(observation.candidates, ("push", "support"), state)
+        card = _choose_candidate(
+            observation.candidates,
+            ("push", "support"),
+            state,
+            current_elixir=observation.current_elixir,
+            reserve=FRIENDLY_PUSH_SUPPORT_RESERVE,
+        )
         if card is not None:
             return _decision(
                 BattleAction(
@@ -174,14 +225,23 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
     else:
         preferred_roles = ("push", "support")
 
-    card = _choose_candidate(observation.candidates, preferred_roles, state)
+    card = _choose_candidate(
+        observation.candidates,
+        preferred_roles,
+        state,
+        current_elixir=observation.current_elixir,
+        reserve=QUIET_OFFENSE_RESERVE,
+    )
     if card is None:
         return _decision(
             BattleAction(
                 intent="hold",
                 card=None,
                 lane=None,
-                reason="No support or push card is available in the quiet state — holding",
+                reason=(
+                    "No verified support or push card preserves the "
+                    f"{QUIET_OFFENSE_RESERVE} elixir reserve in the quiet state — holding"
+                ),
             ),
             state,
             previous_threatened_lane=None,
@@ -216,9 +276,16 @@ def _choose_candidate(
     candidates: tuple[CardCandidate, ...],
     roles: tuple[CardRole, ...],
     state: PolicyState,
+    *,
+    current_elixir: int,
+    reserve: int,
 ) -> CardCandidate | None:
     for role in roles:
-        matching = [card for card in candidates if card.role == role]
+        matching = [
+            card
+            for card in candidates
+            if card.role == role and _can_spend(card, current_elixir=current_elixir, reserve=reserve)
+        ]
         if matching:
             return min(matching, key=lambda card: (card.slot in state.recent_slots, card.slot))
     return None
@@ -229,10 +296,13 @@ def _choose_defensive_candidate(
     threat_kind: ThreatKind,
     threat_archetype: ThreatArchetype,
     state: PolicyState,
+    current_elixir: int,
 ) -> CardCandidate | None:
     compatible: list[CardCandidate] = []
     for card in candidates:
         capabilities = get_card_capabilities(card.card_id)
+        if not _can_spend(card, current_elixir=current_elixir, reserve=EMERGENCY_DEFENSE_RESERVE):
+            continue
         if not capabilities.defensive:
             continue
         if threat_kind == "air" and not capabilities.targets_air:
@@ -272,6 +342,13 @@ def _counter_score(card: CardCandidate, threat_archetype: ThreatArchetype) -> in
     if threat_archetype == "ranged_support":
         return 2 if capabilities.splash else 0
     return 0
+
+
+def _can_spend(card: CardCandidate, *, current_elixir: int, reserve: int) -> bool:
+    cost = card.elixir_cost
+    if cost is None:
+        cost = get_card_elixir_cost(card.card_id, current_elixir=current_elixir)
+    return cost is not None and cost + reserve <= current_elixir
 
 
 def _next_quiet_lane(state: PolicyState) -> Lane:

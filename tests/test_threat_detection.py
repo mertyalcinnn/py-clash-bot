@@ -69,7 +69,7 @@ def test_confirmation_allows_one_missed_frame_in_history_window() -> None:
     assert result.left.enemy_card_id == "giant"
 
 
-def test_friendly_and_non_arena_detections_are_ignored() -> None:
+def test_friendly_and_non_arena_detections_are_excluded_from_enemy_threats() -> None:
     units = (
         _unit("balloon", belong=0),
         _unit("giant", center=(100, 540)),
@@ -80,7 +80,25 @@ def test_friendly_and_non_arena_detections_are_ignored() -> None:
     detector.detect(frame)
     result = detector.detect(frame)
 
-    assert result == ThreatObservation.unknown("no supported enemy")
+    assert result.left == LaneThreat.unknown("no supported enemy")
+    assert result.right == LaneThreat.unknown("no supported enemy")
+    assert result.friendly_left_strength == 1
+    assert result.friendly_right_strength == 0
+
+
+def test_friendly_units_past_safe_half_report_push_strength_by_lane() -> None:
+    units = (
+        _unit("knight", belong=0, center=(100, 260)),
+        _unit("musketeer", belong=0, center=(110, 280)),
+        _unit("giant", belong=0, center=(320, 430)),
+    )
+    detector = ThreatDetector.from_detector(FakeDetector([units]))
+    frame = np.zeros((633, 419, 3), dtype=np.uint8)
+
+    result = detector.detect(frame)
+
+    assert result.friendly_left_strength == 2
+    assert result.friendly_right_strength == 0
 
 
 def test_ambiguous_unit_reports_combat_type_without_inventing_card_source() -> None:

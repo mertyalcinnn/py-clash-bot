@@ -14,11 +14,18 @@ from pyclashbot.bot.battle_policy import (
     ThreatKind,
     choose_action,
 )
+from pyclashbot.bot.card_costs import get_card_elixir_cost
 from pyclashbot.bot.threat_detection import LaneThreat, ThreatObservation
 
 
 def _card(slot: int, card_id: str, role: CardRole) -> CardCandidate:
-    return CardCandidate(slot=slot, card_id=card_id, card_group=role, role=role)
+    return CardCandidate(
+        slot=slot,
+        card_id=card_id,
+        card_group=role,
+        role=role,
+        elixir_cost=get_card_elixir_cost(card_id),
+    )
 
 
 def _observation(
@@ -30,6 +37,9 @@ def _observation(
     threat_archetype: ThreatArchetype = "unknown",
     enemy_card_id: str | None = None,
     detected_threat_lane: Lane | None = None,
+    current_elixir: int = 10,
+    friendly_push_lane: Lane | None = None,
+    friendly_push_strength: int = 0,
 ) -> BattleObservation:
     return BattleObservation(
         elapsed_s=elapsed_s,
@@ -40,7 +50,63 @@ def _observation(
         threat_archetype=threat_archetype,
         enemy_card_id=enemy_card_id,
         detected_threat_lane=detected_threat_lane,
+        current_elixir=current_elixir,
+        friendly_push_lane=friendly_push_lane,
+        friendly_push_strength=friendly_push_strength,
     )
+
+
+def test_emergency_defense_uses_zero_reserve() -> None:
+    observation = _observation(
+        _card(0, "barbarians", "defense"),
+        left_activity=9_000,
+        current_elixir=5,
+    )
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.intent == "defend"
+    assert decision.action.card is not None
+    assert decision.action.card.card_id == "barbarians"
+
+
+def test_friendly_push_is_supported_on_its_lane_with_two_elixir_reserve() -> None:
+    observation = _observation(
+        _card(1, "musketeer", "support"),
+        current_elixir=6,
+        friendly_push_lane="right",
+        friendly_push_strength=2,
+    )
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.intent == "support"
+    assert decision.action.card is observation.candidates[0]
+    assert decision.action.lane == "right"
+
+
+def test_friendly_push_support_holds_when_two_elixir_reserve_would_be_broken() -> None:
+    observation = _observation(
+        _card(1, "musketeer", "support"),
+        current_elixir=5,
+        friendly_push_lane="left",
+        friendly_push_strength=1,
+    )
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.intent == "hold"
+    assert "2 elixir reserve" in decision.action.reason
+
+
+def test_quiet_offense_requires_three_elixir_reserve() -> None:
+    affordable = _observation(_card(1, "hog", "push"), elapsed_s=120, current_elixir=7)
+    too_early = _observation(_card(1, "hog", "push"), elapsed_s=120, current_elixir=6)
+
+    assert choose_action(affordable, PolicyState()).action.intent == "push"
+    held = choose_action(too_early, PolicyState()).action
+    assert held.intent == "hold"
+    assert "3 elixir reserve" in held.reason
 
 
 def test_pressure_selects_available_defense_on_threatened_lane() -> None:
@@ -287,9 +353,11 @@ def test_capture_observation_fingerprints_every_available_slot(monkeypatch) -> N
             or ThreatObservation(
                 left=LaneThreat("air", 0.9, archetype="air_tank", enemy_card_id="balloon"),
                 right=LaneThreat.unknown("no supported enemy"),
+                friendly_right_strength=2,
             )
         ),
     )
+    monkeypatch.setattr(cd, "count_elixir_in_frame", lambda observed_frame: 6)
 
     observation = cd.capture_battle_observation(object(), elapsed_s=32)
 
@@ -299,11 +367,14 @@ def test_capture_observation_fingerprints_every_available_slot(monkeypatch) -> N
     assert observation.threat_archetype == "air_tank"
     assert observation.enemy_card_id == "balloon"
     assert observation.detected_threat_lane == "left"
+    assert observation.current_elixir == 6
+    assert observation.friendly_push_lane == "right"
+    assert observation.friendly_push_strength == 2
     assert len(detected_frames) == 1
     assert detected_frames[0] is frame
-    assert [(card.slot, card.card_id, card.role) for card in observation.candidates] == [
-        (1, "cannon", "defense"),
-        (3, "hog", "push"),
+    assert [(card.slot, card.card_id, card.role, card.elixir_cost) for card in observation.candidates] == [
+        (1, "cannon", "defense", 3),
+        (3, "hog", "push", 4),
     ]
 
 

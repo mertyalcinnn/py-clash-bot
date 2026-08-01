@@ -207,7 +207,9 @@ def test_unconfirmed_detection_losses_during_elixir_wait_do_not_complete_battle(
     monkeypatch.setattr(fight, "switch_side", lambda: (0, "left"))
     monkeypatch.setattr(fight.time, "sleep", lambda _seconds: None)
 
-    assert fight.do_fight_state(object(), logger, False, "Classic 1v1") is False
+    # Elixir-wait recovery remains the non-tactical Classic 2v2 path; both
+    # 1v1 modes now re-observe directly instead of entering this wait loop.
+    assert fight.do_fight_state(object(), logger, False, "Classic 2v2") is False
     assert logger.completed_battles == 0
 
 
