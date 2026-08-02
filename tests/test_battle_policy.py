@@ -192,7 +192,7 @@ def test_pressure_without_defensive_card_holds() -> None:
         ("air", "musketeer"),
         ("ground", "cannon"),
         ("mixed", "musketeer"),
-        ("unknown", "cannon"),
+        ("unknown", "musketeer"),
     ],
 )
 def test_pressure_selects_only_target_compatible_defense(threat_kind: ThreatKind, expected_card: str) -> None:
@@ -420,8 +420,15 @@ def test_quiet_double_elixir_phase_prefers_push() -> None:
 
 
 def test_destroyed_tower_lane_gets_advanced_king_pressure_with_elixir_advantage() -> None:
+    hog = CardCandidate(
+        slot=1,
+        card_id="hog",
+        card_group="bridge_rush",
+        role="push",
+        elixir_cost=get_card_elixir_cost("hog"),
+    )
     observation = _observation(
-        _card(1, "hog", "push"),
+        hog,
         elapsed_s=120,
         current_elixir=8,
         destroyed_enemy_lane="left",
@@ -432,6 +439,27 @@ def test_destroyed_tower_lane_gets_advanced_king_pressure_with_elixir_advantage(
     assert decision.action.intent == "push"
     assert decision.action.lane == "left"
     assert decision.action.advanced_placement is True
+
+
+def test_destroyed_tower_never_moves_back_support_into_enemy_pocket() -> None:
+    barbarian_hut = CardCandidate(
+        slot=1,
+        card_id="barb_hut",
+        card_group="back_support",
+        role="support",
+        elixir_cost=get_card_elixir_cost("barb_hut"),
+    )
+    observation = _observation(
+        barbarian_hut,
+        elapsed_s=45,
+        current_elixir=10,
+        destroyed_enemy_lane="left",
+    )
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.intent == "support"
+    assert decision.action.advanced_placement is False
 
 
 def test_destroyed_tower_strategy_targets_intact_tower_without_elixir_advantage() -> None:
@@ -449,9 +477,10 @@ def test_destroyed_tower_strategy_targets_intact_tower_without_elixir_advantage(
     assert decision.action.advanced_placement is False
 
 
-def test_unknown_ground_pressure_uses_safe_ground_defender() -> None:
+def test_unknown_pressure_requires_air_and_ground_defender() -> None:
     observation = _observation(
         _card(0, "cannon", "defense"),
+        _card(1, "musketeer", "support"),
         left_activity=9_000,
         threat_kind="unknown",
     )
@@ -459,7 +488,7 @@ def test_unknown_ground_pressure_uses_safe_ground_defender() -> None:
     decision = choose_action(observation, PolicyState())
 
     assert decision.action.intent == "defend"
-    assert decision.action.card is observation.candidates[0]
+    assert decision.action.card is observation.candidates[1]
 
 
 def test_selection_never_reuses_a_card_missing_from_mutated_hand() -> None:
@@ -668,7 +697,13 @@ def test_tactical_spell_uses_confirmed_enemy_position_instead_of_static_tower_co
 
 
 def test_tactical_king_pressure_uses_opened_lane_placement_group(monkeypatch) -> None:
-    hog = _card(1, "hog", "push")
+    hog = CardCandidate(
+        slot=1,
+        card_id="hog",
+        card_group="bridge_rush",
+        role="push",
+        elixir_cost=get_card_elixir_cost("hog"),
+    )
     observation = _observation(
         hog,
         elapsed_s=120,

@@ -296,6 +296,33 @@ def test_worker_uses_startup_baseline_across_restart_and_exits_at_tenth_battle(
     assert logger.statuses[-1] == BATTLE_LIMIT_REASON
 
 
+def test_worker_defers_battle_limit_until_post_fight_cleanup(monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = _RecordingLogger()
+    visited: list[str] = []
+
+    def fake_state_tree(_emulator: object, _logger: ProcessLogger, state: str, *_args: object) -> str:
+        visited.append(state)
+        if state == "start":
+            for _ in range(SESSION_BATTLE_LIMIT):
+                logger.add_completed_battle()
+            return "2v2_fight"
+        if state == "2v2_fight":
+            return "end_fight"
+        if state == "end_fight":
+            logger.change_status("post-fight result recorded")
+            return "switch_account"
+        pytest.fail(f"unexpected state after cleanup: {state}")
+
+    monkeypatch.setattr(worker_module, "state_tree", fake_state_tree)
+    monkeypatch.setattr(worker_module.time, "monotonic", lambda: 0.0)
+
+    result = _worker(_ShutdownEvent())._run_bot_loop(object(), {}, logger)
+
+    assert result == BATTLE_LIMIT_REASON
+    assert visited == ["start", "2v2_fight", "end_fight"]
+    assert logger.statuses[-2:] == ["post-fight result recorded", BATTLE_LIMIT_REASON]
+
+
 def test_worker_exits_at_duration_limit_with_visible_reason(monkeypatch: pytest.MonkeyPatch) -> None:
     logger = _RecordingLogger()
     monotonic_values = iter((100.0, 100.0 + SESSION_DURATION_LIMIT_SECONDS))

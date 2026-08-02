@@ -12,6 +12,8 @@ from pyclashbot.interface.enums import UIField
 from pyclashbot.utils.logger import ProcessLogger, attach_worker_file_logging
 from pyclashbot.utils.platform import is_macos
 
+_POST_FIGHT_CLEANUP_STATES = frozenset({"2v2_fight", "end_fight"})
+
 
 class WorkerProcess(Process):
     """Worker process for running the bot.
@@ -134,7 +136,7 @@ class WorkerProcess(Process):
                     elapsed_seconds=time.monotonic() - session_started_at,
                     completed_battles=logger.completed_battles - completed_battles_at_start,
                 )
-                if limit_reason is not None:
+                if limit_reason is not None and state not in _POST_FIGHT_CLEANUP_STATES:
                     logger.change_status(limit_reason)
                     return limit_reason
 

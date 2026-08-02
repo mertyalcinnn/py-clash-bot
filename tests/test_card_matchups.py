@@ -26,3 +26,11 @@ def test_exact_counter_priorities_normalize_enemy_aliases() -> None:
 def test_unknown_enemy_has_no_fabricated_exact_counters() -> None:
     assert get_preferred_counters("future_card") == ()
     assert get_preferred_counters(None) == ()
+
+
+def test_live_skeleton_barrel_never_uses_spawn_cleanup_spell_as_exact_counter() -> None:
+    counters = get_preferred_counters("skeleton_barrel")
+
+    assert counters[:4] == ("tesla", "musketeer", "wizard", "baby_dragon")
+    assert "zap" not in counters
+    assert "arrows" not in counters

@@ -30,6 +30,7 @@ FRIENDLY_PUSH_SUPPORT_RESERVE = 2
 QUIET_OFFENSE_RESERVE = 3
 KING_PRESSURE_ELIXIR = 8
 PUSH_DEPENDENT_SUPPORT = frozenset({"battle_healer"})
+POCKET_PRESSURE_GROUPS = frozenset({"bridge_rush"})
 
 _DEFENSE_GROUPS = frozenset(
     {
@@ -265,7 +266,7 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
     lane = _next_quiet_lane(state)
     advanced_placement = False
     if observation.destroyed_enemy_lane is not None:
-        if observation.current_elixir >= KING_PRESSURE_ELIXIR:
+        if observation.current_elixir >= KING_PRESSURE_ELIXIR and card.card_group in POCKET_PRESSURE_GROUPS:
             lane = observation.destroyed_enemy_lane
             advanced_placement = True
         else:
@@ -341,7 +342,7 @@ def _choose_defensive_candidate(
             continue
         if threat_kind == "mixed" and not (capabilities.targets_air and capabilities.targets_ground):
             continue
-        if threat_kind == "unknown" and not capabilities.targets_ground:
+        if threat_kind == "unknown" and not (capabilities.targets_air and capabilities.targets_ground):
             continue
         compatible.append(card)
 

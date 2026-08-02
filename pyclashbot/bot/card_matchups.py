@@ -67,7 +67,7 @@ _PREFERRED_COUNTERS: dict[str, tuple[str, ...]] = {
     # Air tanks and building rushers.
     "balloon": ("inferno_tower", "tesla", "hunter", "musketeer", "mega_minion", "minions", "wizard"),
     "lava_hound": ("inferno_tower", "tesla", "hunter", "musketeer", "mega_minion", "minions"),
-    "skeleton_barrel": ("arrows", "zap", "tesla", "musketeer", "wizard"),
+    "skeleton_barrel": ("tesla", "musketeer", "wizard", "baby_dragon", "hunter", "mega_minion", "minions"),
     # Ground tanks.
     "giant": ("inferno_tower", "mini_pekka", "pekka", "cannon", "tesla", "skeleton_army"),
     "goblin_giant": ("inferno_tower", "mini_pekka", "pekka", "tesla", "skeleton_army"),
