@@ -5,7 +5,7 @@ from typing import Literal
 
 from pyclashbot.bot.card_capabilities import get_card_capabilities
 from pyclashbot.bot.card_costs import get_card_elixir_cost
-from pyclashbot.bot.card_matchups import get_enemy_card_profile
+from pyclashbot.bot.card_matchups import get_enemy_card_profile, get_exact_counter_rank
 
 CardRole = Literal["defense", "support", "push"]
 Lane = Literal["left", "right"]
@@ -140,6 +140,7 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
             state,
             observation.current_elixir,
             observation.threat_target_position,
+            observation.enemy_card_id,
         )
         if card is None:
             return _decision(
@@ -156,6 +157,8 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
                 state,
                 previous_threatened_lane=None,
             )
+        exact_counter = get_exact_counter_rank(observation.enemy_card_id, card.card_id) is not None
+        counter_label = "exact counter " if exact_counter else ""
         return _decision(
             BattleAction(
                 intent="defend",
@@ -163,7 +166,7 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
                 lane=threatened_lane,
                 reason=(
                     f"Defending elevated {threat_kind}/{threat_archetype} activity on the "
-                    f"{threatened_lane} lane with {card.card_id}"
+                    f"{threatened_lane} lane with {counter_label}{card.card_id}"
                 ),
                 target_position=(observation.threat_target_position if card.card_group in _SPELL_GROUPS else None),
             ),
@@ -321,6 +324,7 @@ def _choose_defensive_candidate(
     state: PolicyState,
     current_elixir: int,
     threat_target_position: tuple[int, int] | None,
+    enemy_card_id: str | None,
 ) -> CardCandidate | None:
     compatible: list[CardCandidate] = []
     for card in candidates:
@@ -348,12 +352,18 @@ def _choose_defensive_candidate(
     return min(
         compatible,
         key=lambda card: (
+            _exact_counter_sort_key(enemy_card_id, card),
             -_counter_score(card, threat_archetype),
             card.role != "defense",
             card.slot in state.recent_slots,
             card.slot,
         ),
     )
+
+
+def _exact_counter_sort_key(enemy_card_id: str | None, card: CardCandidate) -> tuple[int, int]:
+    rank = get_exact_counter_rank(enemy_card_id, card.card_id)
+    return (1, 0) if rank is None else (0, rank)
 
 
 def _counter_score(card: CardCandidate, threat_archetype: ThreatArchetype) -> int:

@@ -292,6 +292,55 @@ def test_detected_enemy_card_drives_counter_without_separate_threat_labels() -> 
     assert "air/air_swarm" in decision.action.reason
 
 
+def test_skeleton_army_prefers_wizard_as_exact_counter_over_zap() -> None:
+    observation = _observation(
+        CardCandidate(0, "zap", "reactive_spell", "defense", get_card_elixir_cost("zap")),
+        CardCandidate(1, "wizard", "back_support", "support", get_card_elixir_cost("wizard")),
+        detected_threat_lane="left",
+        enemy_card_id="skeleton_army",
+        threat_target_position=(110, 310),
+        current_elixir=7,
+    )
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.card is not None
+    assert decision.action.card.card_id == "wizard"
+    assert "exact counter" in decision.action.reason
+
+
+def test_exact_counter_falls_to_affordable_option_without_waiting() -> None:
+    observation = _observation(
+        CardCandidate(0, "zap", "reactive_spell", "defense", get_card_elixir_cost("zap")),
+        CardCandidate(1, "wizard", "back_support", "support", get_card_elixir_cost("wizard")),
+        detected_threat_lane="left",
+        enemy_card_id="skeleton_army",
+        threat_target_position=(110, 310),
+        current_elixir=2,
+    )
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.card is not None
+    assert decision.action.card.card_id == "zap"
+
+
+def test_balloon_prefers_tesla_over_generic_splash_defender() -> None:
+    observation = _observation(
+        _card(0, "wizard", "support"),
+        _card(1, "tesla", "defense"),
+        detected_threat_lane="right",
+        enemy_card_id="balloon",
+        current_elixir=5,
+    )
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.card is not None
+    assert decision.action.card.card_id == "tesla"
+    assert "exact counter" in decision.action.reason
+
+
 def test_cleared_pressure_transitions_to_counter_push() -> None:
     pressure = _observation(
         _card(0, "cannon", "defense"),

@@ -128,6 +128,31 @@ def test_air_and_ground_in_same_lane_are_mixed_without_single_card_override() ->
     assert result.left.enemy_card_id is None
 
 
+def test_dense_skeleton_group_is_inferred_as_skeleton_army() -> None:
+    units = tuple(_unit("skeleton", center=(90 + index * 3, 300 + index * 2)) for index in range(7))
+    detector = ThreatDetector.from_detector(FakeDetector([units, units]))
+    frame = np.zeros((633, 419, 3), dtype=np.uint8)
+
+    detector.detect(frame)
+    result = detector.detect(frame)
+
+    assert result.left.kind == "ground"
+    assert result.left.archetype == "ground_swarm"
+    assert result.left.enemy_card_id == "skeleton_army"
+
+
+def test_dense_minion_group_is_inferred_as_minion_horde() -> None:
+    units = tuple(_unit("minion", center=(300 + index * 3, 280 + index * 2)) for index in range(5))
+    detector = ThreatDetector.from_detector(FakeDetector([units, units]))
+    frame = np.zeros((633, 419, 3), dtype=np.uint8)
+
+    detector.detect(frame)
+    result = detector.detect(frame)
+
+    assert result.right.kind == "air"
+    assert result.right.enemy_card_id == "minion_horde"
+
+
 def test_unsupported_objects_and_newer_unknowns_fail_closed() -> None:
     units = (_unit("king-tower"), _unit("future-hero"))
     detector = ThreatDetector.from_detector(FakeDetector([units, units]))

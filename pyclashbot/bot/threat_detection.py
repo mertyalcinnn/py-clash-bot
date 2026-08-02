@@ -317,17 +317,32 @@ class ThreatDetector:
         detection, profile = max(units, key=lambda item: (item[1].priority, item[0].confidence))
         kinds = {unit_profile.kind for _, unit_profile in units}
         kind: ThreatKind = "mixed" if len(kinds) > 1 else profile.kind
+        inferred_card_id = ThreatDetector._infer_group_card(units) if kind != "mixed" else None
+        center_x = round(sum((unit.box[0] + unit.box[2]) / 2 for unit, _ in units) / len(units))
+        center_y = round(sum((unit.box[1] + unit.box[3]) / 2 for unit, _ in units) / len(units))
         return _Candidate(
             threat=LaneThreat(
                 kind=kind,
                 confidence=detection.confidence,
                 archetype=profile.archetype,
-                enemy_card_id=profile.enemy_card_id if kind != "mixed" else None,
+                enemy_card_id=inferred_card_id or (profile.enemy_card_id if kind != "mixed" else None),
                 unit_label=detection.label,
-                target_position=(
-                    round((detection.box[0] + detection.box[2]) / 2),
-                    round((detection.box[1] + detection.box[3]) / 2),
-                ),
+                target_position=(center_x, center_y),
             ),
             priority=profile.priority,
         )
+
+    @staticmethod
+    def _infer_group_card(units: list[tuple[UnitDetection, UnitThreatProfile]]) -> str | None:
+        labels = Counter(detection.label for detection, _ in units)
+        if labels["skeleton"] + labels["skeleton-evolution"] >= 6:
+            return "skeleton_army"
+        if labels["minion"] >= 5:
+            return "minion_horde"
+        if labels["barbarian"] + labels["barbarian-evolution"] >= 4:
+            return "barbarians"
+        if labels["royal-hog"] >= 3:
+            return "royal_hogs"
+        if labels["bat"] + labels["bat-evolution"] >= 4:
+            return "bats"
+        return None
