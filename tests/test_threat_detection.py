@@ -3,6 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
+from pyclashbot.bot import threat_detection as threat_detection_module
 from pyclashbot.bot.threat_detection import LaneThreat, ThreatDetector, ThreatObservation
 from pyclashbot.detection.katacr_detector import UnitDetection
 
@@ -29,12 +30,64 @@ class FakeDetector:
         return next(self.outputs)
 
 
+class ResettableFakeDetector(FakeDetector):
+    def __init__(self, outputs: Iterable[tuple[UnitDetection, ...]]) -> None:
+        super().__init__(outputs)
+        self.reset_calls = 0
+
+    def reset(self) -> None:
+        self.reset_calls += 1
+
+
 def test_missing_model_pair_returns_unknown_for_both_lanes(tmp_path: Path) -> None:
     detector = ThreatDetector(tmp_path)
 
     result = detector.detect(np.zeros((633, 419, 3), dtype=np.uint8))
 
     assert result == ThreatObservation.unknown("model unavailable")
+
+
+def test_default_detector_repairs_team_with_motion_before_confirming_threat(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    raw = FakeDetector(
+        [
+            (_unit("giant", belong=0, center=(100, 100)),),
+            (_unit("giant", belong=0, center=(100, 108)),),
+            (_unit("giant", belong=0, center=(100, 116)),),
+            (_unit("giant", belong=0, center=(100, 124)),),
+        ],
+    )
+    thresholds: list[float] = []
+
+    def create_detector(model_dir, *, confidence_threshold: float):
+        del model_dir
+        thresholds.append(confidence_threshold)
+        return raw
+
+    monkeypatch.setattr(threat_detection_module, "KataCRDetector", create_detector)
+    detector = ThreatDetector(tmp_path)
+    frame = np.zeros((633, 419, 3), dtype=np.uint8)
+
+    detector.detect(frame)
+    detector.detect(frame)
+    pending = detector.detect(frame)
+    confirmed = detector.detect(frame)
+
+    assert thresholds == [0.30]
+    assert pending.left == LaneThreat.unknown("pending confirmation")
+    assert confirmed.left.enemy_card_id == "giant"
+    assert confirmed.left.kind == "ground"
+
+
+def test_reset_clears_wrapped_detector_history() -> None:
+    raw = ResettableFakeDetector([])
+    detector = ThreatDetector.from_detector(raw)
+
+    detector.reset()
+
+    assert raw.reset_calls == 1
 
 
 def test_exact_enemy_card_requires_two_of_three_frames() -> None:

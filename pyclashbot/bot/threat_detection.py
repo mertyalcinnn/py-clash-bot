@@ -9,6 +9,7 @@ from typing import Literal, Protocol, Self
 import numpy as np
 
 from pyclashbot.detection.katacr_detector import KataCRDetector, UnitDetection
+from pyclashbot.detection.motion_unit_detector import MotionAwareUnitDetector
 from pyclashbot.utils.platform import get_app_data_dir
 
 ThreatKind = Literal["air", "ground", "mixed", "unknown"]
@@ -31,6 +32,7 @@ ARENA_MIN_Y = 45
 ARENA_MAX_Y = 500
 FRIENDLY_PUSH_MAX_Y = 360
 DEFAULT_MODEL_SUBDIR = ("models", "katacr")
+MOTION_BASE_CONFIDENCE_THRESHOLD = 0.30
 
 
 class UnitDetector(Protocol):
@@ -227,7 +229,8 @@ class ThreatDetector:
         history_size: int = 3,
         required_hits: int = 2,
     ) -> None:
-        self._detector: UnitDetector = KataCRDetector(model_dir)
+        raw_detector = KataCRDetector(model_dir, confidence_threshold=MOTION_BASE_CONFIDENCE_THRESHOLD)
+        self._detector: UnitDetector = MotionAwareUnitDetector(raw_detector)
         self.history_size = history_size
         self.required_hits = required_hits
         self.reset()
@@ -255,6 +258,9 @@ class ThreatDetector:
         return instance
 
     def reset(self) -> None:
+        reset_detector = getattr(self._detector, "reset", None)
+        if callable(reset_detector):
+            reset_detector()
         self._history: dict[Lane, deque[_Candidate | None]] = {
             "left": deque(maxlen=self.history_size),
             "right": deque(maxlen=self.history_size),

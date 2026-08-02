@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "dataset_id": "current-client-2026-08-02-v1",
+  "source": "Yosssho Trophy Road screen recordings captured from BlueStacks at 418x632 and padded to the runtime contract of 419x633",
+  "thresholds": {
+    "min_card_recall": 0.8,
+    "max_negative_false_positive_rate": 0.05
+  },
+  "sequences": [
+    {
+      "id": "development-is-enemy-giant",
+      "split": "development",
+      "frames": [
+        {"file": "development/giant-0038.png", "sha256": "0c0799025ebe9ad1d5ef824b03b21e425758421453c86601527b5ea489fba19f", "expected_cards": ["giant"]},
+        {"file": "development/giant-0039.png", "sha256": "d5c61ba0da41121e548354501332e0397ae3834e1010b03c8ba5e454399209ae", "expected_cards": ["giant"]},
+        {"file": "development/giant-0040.png", "sha256": "312cb10c4926f5fa939f03c82bca29f5a0a6799894ebeeb21e79152d13797f89", "expected_cards": ["giant"]},
+        {"file": "development/giant-0041.png", "sha256": "12ab759a98c348c72b5140b415fcfbbf843702ed23654ab8deca6aaa2e42a75d", "expected_cards": ["giant"]},
+        {"file": "development/giant-0042.png", "sha256": "b638a368106041cfe13c15da95a650a6384d38c5271be45f7e21b2538418b190", "expected_cards": ["giant"]},
+        {"file": "development/giant-0043.png", "sha256": "e890de3143e26ba551e40f3b2d2b0242cf349417471310993da93bfbbe0b5b72", "expected_cards": ["giant"]},
+        {"file": "development/giant-0044.png", "sha256": "8d0130cacc16f378cc0c26f8f361eda1e85e9a4a3f4faee5e304e1f1634cf13c", "expected_cards": ["giant"]},
+        {"file": "development/giant-0045.png", "sha256": "dc52445643ee08bddfb62f74fecf4d0a345f558c81ae1d342ef230ce2b6bbf09", "expected_cards": ["giant"]},
+        {"file": "development/giant-0046.png", "sha256": "4d5bf34e60927bb7d01e6b22ae3f46c80b98f188366e699331f80210074c1df6", "expected_cards": ["giant"]},
+        {"file": "development/giant-0047.png", "sha256": "a8d0e1470d4a0e0e1c899f7c1afd7f95ac3a9f819956738b739cb20583ccbbbd", "expected_cards": ["giant"]},
+        {"file": "development/giant-0048.png", "sha256": "10c1e8ba488d49ebbb57fbd2539a65659d09d14316c4a1951df38a86f03909dd", "expected_cards": ["giant"]},
+        {"file": "development/giant-0049.png", "sha256": "ff8d582b27bb1d3a67b85dc8c554c4d233da24ffea55ece8a9339a1d3b183673", "expected_cards": ["giant"]},
+        {"file": "development/giant-0050.png", "sha256": "2fa48f8691091d61f2ddc54230fb1dfe337387b6e285436115dc9097dc0a5843", "expected_cards": ["giant"]},
+        {"file": "development/giant-0051.png", "sha256": "8bc13ee40de9e6f0715be3d14ef6ba4379795f98d8d54bd2ac20aa60207d68f3", "expected_cards": ["giant"]},
+        {"file": "development/giant-0052.png", "sha256": "42d8c0dd84cde28434bd06eb9ff5ba6187dcfedfef2babd975aac864456ddcf4", "expected_cards": ["giant"]},
+        {"file": "development/giant-0053.png", "sha256": "e83def1260ad232f79d70f008bde15a5af6b5644930a39bf40c451b6a56b0fa8", "expected_cards": ["giant"]},
+        {"file": "development/giant-0054.png", "sha256": "3b7bfe8f032703fabf1ed08b32d775893ddf164642ac655483c74229e9c59938", "expected_cards": ["giant"]},
+        {"file": "development/giant-0055.png", "sha256": "376055dd1dd412fda5ad5c99ee12143c2956d5300c3d89837759bdf22ba7f1fa", "expected_cards": ["giant"]},
+        {"file": "development/giant-0056.png", "sha256": "83ecaaf4d7ecbc5182e6dcbcda781979df739813a553b6e6fb903bafad2d5bec", "expected_cards": ["giant"]},
+        {"file": "development/giant-0057.png", "sha256": "76e7c528bcacc1f08868169211cf92e8e87f4828b01eb6e6351dbb7c8f326a6f", "expected_cards": ["giant"]},
+        {"file": "development/giant-0058.png", "sha256": "408a9ae9a2b0b98e33276c6f9044217bc7d446373f277cc86ddf4d28ed6c68b8", "expected_cards": ["giant"]},
+        {"file": "development/giant-0059.png", "sha256": "bd40e2cd17a0eefd18e77d105a1ff8ffda950f2988aad6ae29fc813dca2f4e4b", "expected_cards": ["giant"]},
+        {"file": "development/giant-0060.png", "sha256": "d126d8cb9bd553270dda07aade63ae8cbfe200f74fd9c1e16dcfe0c5377eadc7", "expected_cards": ["giant"]}
+      ]
+    },
+    {
+      "id": "development-is-friendly-only",
+      "split": "development",
+      "frames": [
+        {"file": "development/negative-0025.png", "sha256": "e9516a9d0b4d50b02f1eb5f952549a137d7436e79409c2d237446089d094e21c", "expected_cards": []},
+        {"file": "development/negative-0026.png", "sha256": "3e492d08c05ad498f67d0094af8d469acb42ceefb96303998206b2295f854960", "expected_cards": []},
+        {"file": "development/negative-0027.png", "sha256": "9ac9c53464e731ff7cbb361b8ee5c3e571912693b368a051e9fdcbc8ae998cce", "expected_cards": []},
+        {"file": "development/negative-0028.png", "sha256": "cc6f12b6e31b9096af043f8779d2ca0b504cca17b48555ad49c325396443b615", "expected_cards": []},
+        {"file": "development/negative-0029.png", "sha256": "26d0a9801a8a2ab4b5260a509264a762314cc4a7de499eb590f96139db2f15aa", "expected_cards": []},
+        {"file": "development/negative-0030.png", "sha256": "85cebf8c97b14fbb336ff50c4f0d8c63391bb854c0e58bc357b1f91af3e2e9af", "expected_cards": []},
+        {"file": "development/negative-0031.png", "sha256": "813ac3d41000c67858ad4cb7cee0a5e0d5bf43549589c8d90b160ab4db7d36f9", "expected_cards": []},
+        {"file": "development/negative-0032.png", "sha256": "c9c9c761c77dbd05a3de4a179a51394d4de4b8a9482a4caeed0a3d195d89e30e", "expected_cards": []},
+        {"file": "development/negative-0033.png", "sha256": "2598876befa5295b8a70cf029b83222db53db3385dadb7359c876736040b22b8", "expected_cards": []},
+        {"file": "development/negative-0034.png", "sha256": "f29dda7af9fe1f939d066ffdf4c05aaf611caffbc09b5b5d8e054add982f5587", "expected_cards": []}
+      ]
+    },
+    {
+      "id": "validation-onl1-enemy-giant",
+      "split": "validation",
+      "frames": [
+        {"file": "validation/giant-0001.png", "sha256": "046ab44400d7f63e4d599d34cde67e8e5b727a431226d3404b5f16c38238f95a", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0002.png", "sha256": "d1e9872183fafab18ac37f28ab7e2be5ccf6404545bf7f14b92376fb90720127", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0003.png", "sha256": "69b8ecf47a1af09bc3302b23e247f89df4f558582592bd6c824a1d98b152ea9d", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0004.png", "sha256": "f2fa5292cf71fd69631d8ca4bc7f3d720409b4e78ddcfe1e8ba80d59680c929f", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0005.png", "sha256": "2ef21ae3ad9974dc1fc1fc7c523df2cda344e4ae34e67488bf969dd465949bdd", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0006.png", "sha256": "e94a2158301be564aff1ed33efb87cc361fd4a2a31004e0262cd5c4bf663585e", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0007.png", "sha256": "0fcff876916fadd8261ab598d1ca869ce7deed1716674cdbf13eb4bc87462b6a", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0008.png", "sha256": "fe382abd86523eb31a806f5729ff182eba5d7141a5d8547825f48c6b2dc71280", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0009.png", "sha256": "92c73122700c5a5c681e516e649915b1689dd34c5dd505db221892a14e1a5fd7", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0010.png", "sha256": "53a1562e3c56f4f12003aa242dfca6d7026915f6c86b83cb708cb6cef3e227ff", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0011.png", "sha256": "45c614f070bbc6b3fc4d33a74691b246bacfa75ef663a2ad7bab5f0b1abf8e35", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0012.png", "sha256": "56574b5c102b6682f15770f6b8f7eb8b1ab326e60cc3682c51b4113aa3ce01ed", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0013.png", "sha256": "60c41b77a7d6f09cf24637c519fd1daae01392d88f467e3689e059bb5424a167", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0014.png", "sha256": "6b664cda2b9eb5d888e874b758e3a3fa075c3b264e233c79be499eadc5cca33d", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0015.png", "sha256": "8cc38a22e76fa7023451f546af72b5d6335f6687fc5cd208a016bda03da6b573", "expected_cards": ["giant"]},
+        {"file": "validation/giant-0016.png", "sha256": "c27c382226171d3da1633456526e8639dbd9b7913b4cfa51cd35ff8478801975", "expected_cards": ["giant"]}
+      ]
+    },
+    {
+      "id": "validation-jonjon-friendly-only",
+      "split": "validation",
+      "frames": [
+        {"file": "validation/negative-0165.png", "sha256": "d7ae38ec15c06fc08ce2f9c6ae3b9e20188b64a5ef47bda212b106a8e930187a", "expected_cards": []},
+        {"file": "validation/negative-0166.png", "sha256": "e0d450adbc641043becffe4b36009efefcc423089142ada5ce413c3e4196cf24", "expected_cards": []},
+        {"file": "validation/negative-0167.png", "sha256": "f3b8dfa6f748ccac81d49f281588cfafea67e56e8b4afb02c757c0ad55aa2460", "expected_cards": []},
+        {"file": "validation/negative-0168.png", "sha256": "7e7fbc03b973f56b68687e979b5e10d6e210aca434772b48290b5df88fa21317", "expected_cards": []},
+        {"file": "validation/negative-0169.png", "sha256": "5554946781c2bd756452b6f2cdbc8ca49c37f917351e0cc20b1f32c908e4cdc9", "expected_cards": []},
+        {"file": "validation/negative-0170.png", "sha256": "799b9c1e5742ce8525fe64930304332880fc396e9f39d0c2470efc6d6b27cc64", "expected_cards": []},
+        {"file": "validation/negative-0171.png", "sha256": "256572d6b033f0c7f26cf06b3de7195e12f788357c1831c048c5d742777d58f6", "expected_cards": []},
+        {"file": "validation/negative-0172.png", "sha256": "fd41882006117c732435601a112130aaa9c45b31a4f9f642a90ecd66448deab3", "expected_cards": []},
+        {"file": "validation/negative-0173.png", "sha256": "73075a066388c58ec93e9d4331970cdc5cd1cdb637b3d540cf6122c3cdf1baaa", "expected_cards": []},
+        {"file": "validation/negative-0174.png", "sha256": "27b0bac560547b695874e73047fccfa4a12fd8e66be08c406dca3bdd60b940af", "expected_cards": []},
+        {"file": "validation/negative-0175.png", "sha256": "d1a4a2c1a0e2725588b7b004e65d28c2fb534db51e992bc62604740d4abfbfaf", "expected_cards": []},
+        {"file": "validation/negative-0176.png", "sha256": "8e67f09bb9a083b16c7c980fb691d4f1969f6c8d45a00ba2bfb5208082fe58c8", "expected_cards": []},
+        {"file": "validation/negative-0177.png", "sha256": "dd405cb39dab10a8811e3d1df050828ba6ff6e81fb60f74e8df9cd28a6736ebe", "expected_cards": []},
+        {"file": "validation/negative-0178.png", "sha256": "3d483adbd2104ee847d2ef8a8d0836e547f39638edb0b5d1b7e29ecdd3be1bf7", "expected_cards": []},
+        {"file": "validation/negative-0179.png", "sha256": "261752549ceca77d596f87b3bff6fb1fbe04f93404f191cfd8fa443890af3830", "expected_cards": []},
+        {"file": "validation/negative-0180.png", "sha256": "0d1a62521a042b36a8451bff63bdd0465df020a40ac92c13b2b87d8e5ef364c9", "expected_cards": []}
+      ]
+    }
+  ]
+}

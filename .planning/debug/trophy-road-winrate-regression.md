@@ -1,6 +1,6 @@
 # Trophy Road Win-Rate Regression
 
-Status: blocked (Giant behavior verified; current-client detector required)
+Status: detector v2 live gate failed; broader current-client semantics required
 
 ## Current Focus
 
@@ -188,3 +188,118 @@ with current arena/card captures) must replace the stale KataCR dependency
 before exact counter selection and attack/defense timing can be claimed as
 reliable. The Giant beatdown behavior is implemented and verified, but the live
 win-rate acceptance oracle failed.
+
+## Detector V2 Investigation
+
+The user authorized the current-client detector/retraining track after the
+failed 4W/6L Giant live gate.
+
+### Constraints
+
+- Preserve the Giant policy, defense-first ordering, and existing elixir
+  reserves.
+- Keep inference local; do not require a hosted API or upload battle frames.
+- Never use pseudo-label accuracy as the acceptance oracle. Train, validation,
+  and final eval samples must be separated and the eval must reject an
+  obviously wrong detector.
+- Use only Yosssho for any trophy-bearing validation.
+
+### Initial Evidence
+
+- No recorded fight packs or labeled current-client dataset exists locally;
+  recording was disabled during the prior live session.
+- The only installed artifacts are the two KataCR v0.7.13 ONNX models.
+- The public 2025 Roboflow candidate reports 65.5% mAP@50 and 58.7% recall,
+  acknowledges inaccurate annotations, and requires an API key for hosted
+  inference. It is not a reliable local replacement.
+- No newer downloadable KataCR detector weights were found. The current runtime
+  already isolates unit inference behind the `UnitDetector` protocol, so a v2
+  detector can be evaluated and rolled back without changing battle policy.
+
+### Hypotheses
+
+1. Strong: temporal/spatial validity checks can reject impossible stale-model
+   labels (for example, a moving object classified as a static Tesla) before
+   they become exact counter inputs.
+2. Moderate: motion direction across current-client frames can repair a subset
+   of wrong `belong` predictions without guessing ownership from screen half.
+3. Unproven: a locally trained current-client model can exceed the stale model;
+   this cannot be tested until a leakage-safe labeled dataset exists.
+
+### Detector V2 Root Cause
+
+The stale detector usually recognizes the rendered Giant label, but ownership
+is unstable across adjacent frames. In one current-client development sequence,
+the same visibly red Giant moved downward while raw `belong` flipped repeatedly
+between friendly and opponent. The threat layer consequently discarded a real
+enemy in some frames and interpreted friendly units as enemies in others.
+
+### Detector V2 Implementation
+
+- The raw ONNX confidence floor is 0.30, but outputs below 0.70 are withheld
+  until a same-label spatial track proves team from two consistent vertical
+  movement steps.
+- Downward motion resolves opponent and upward motion resolves friendly.
+- Resolved ownership persists while a unit stops to attack; two consistent
+  opposite steps are required to replace it.
+- Tracks expire after missed frames and are reset between evaluation sequences
+  and battles.
+- The battle policy, Giant priority, defense-first ordering, and elixir reserves
+  are unchanged.
+
+### Detector V2 Offline Gate
+
+- Development (`is` replay): legacy Giant recall 14/23 (60.9%), motion-aware
+  recall 20/23 (87.0%); both produced 0/10 false-positive friendly-only frames.
+- Independent validation Giant sequence (`ONL!1 TYmir Rei`): both modes reached
+  14/16 Giant recall (87.5%).
+- Independent friendly-only sequence (`Jonjon`): legacy mode produced 3/16
+  false-positive threat frames (18.75%); motion-aware mode produced 0/16 (0%).
+- Acceptance thresholds were fixed before the validation run at least 80%
+  card recall and at most 5% negative-frame false positives. The legacy mode
+  fails; detector v2 passes.
+- Hashes, labels, split identities, and thresholds are versioned in
+  `docs/detector-v2-eval.json`; captured frames remain outside Git in the local
+  application-data dataset directory.
+
+### Remaining Gate
+
+Offline Giant ownership acceptance passed, but it did not establish broad card
+identity accuracy. The controlled Yosssho run below failed, so detector v2 is an
+incremental ownership safety layer rather than a live-verified perception
+replacement. No main-account run is permitted.
+
+### Detector V2 Live Gate — Failed
+
+- The fresh packaged app completed six tracked Yosssho Trophy Road matches with
+  two wins and four losses (`loss, loss, loss, win, loss, win`). This is below
+  the prior five-win/four-loss/one-unknown baseline and rejects a win-rate
+  recovery claim.
+- Across the six tracked matches, 807/988 tactical observations held (81.7%) and
+  343/988 were still `unknown/unknown` (34.7%). The live bottleneck therefore
+  remains semantic coverage, despite the offline ownership improvement.
+- The detector produced 134 `ground/ground_swarm` and 45 `air/air_swarm`
+  observations, and six exact ground-tank counter actions. Current-client
+  categories are reaching policy, but not consistently enough to sustain
+  offense or identify all counters.
+- Only one Giant push and one same-lane Giant support were started in the six
+  tracked matches. Persistent defensive/unknown state still suppresses the
+  verified Giant policy.
+- Runtime lifecycle, ADB capture, result recording, and Trophy Road selection
+  remained stable; no application or worker crash occurred during the six
+  tracked matches.
+- The early-stop attempt could not use macOS UI automation because Accessibility
+  permission was denied. The worker was terminated after the sixth cleanup, but
+  a seventh match had already started in the short state transition. That match
+  finished without bot actions as a loss, was manually returned to the main
+  menu, and is excluded from detector win-rate evidence.
+- Yosssho started at 347 trophies and is parked safely on the main menu at 340.
+  The worker is stopped; the GUI remains open.
+
+### Next Required Detector Evidence
+
+A broader labeled current-client set must cover at minimum ground swarms,
+air swarms, tanks, building rushers, and ranged support across separate matches.
+Per-card/archetype recall and false-positive gates must pass before another
+trophy-bearing run. Giant-only recall must not be used as a proxy for complete
+counter-selection accuracy.
