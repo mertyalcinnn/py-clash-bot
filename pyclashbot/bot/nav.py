@@ -151,12 +151,17 @@ def wait_for_clash_main_menu(
     """
     wait_timeout = CLASH_MAIN_WAIT_TIMEOUT if timeout is None else timeout
     start_time: float = time.time()
-    while check_if_on_clash_main_menu(emulator) is not True:
-        # timeout check
-        if time.time() - start_time > wait_timeout:
-            logger.change_status("Timed out waiting for main menu")
-            break
+    while time.time() - start_time <= wait_timeout:
+        if check_if_on_clash_main_menu(emulator):
+            # Post-battle overlays can appear just after the first main-menu
+            # frame. Require a second stable frame instead of treating that
+            # transient detection as success and restarting one second later.
+            time.sleep(1)
+            if check_if_on_clash_main_menu(emulator):
+                return True
+            continue
 
+        # timeout check
         # handle geting stuck on trophy road screen
         if check_for_trophy_reward_menu(emulator):
             print("Handling trophy reward menu")
@@ -179,12 +184,9 @@ def wait_for_clash_main_menu(
             )
         time.sleep(1)
 
-    time.sleep(1)
-    if check_if_on_clash_main_menu(emulator) is not True:
-        print("Failed to get to clash main! Saw these pixels before restarting:")
-        return False
-
-    return True
+    logger.change_status("Timed out waiting for main menu")
+    print("Failed to get to clash main! Saw these pixels before restarting:")
+    return False
 
 
 def get_to_card_page_from_clash_main(
