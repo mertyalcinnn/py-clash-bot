@@ -1,12 +1,12 @@
 # Trophy Road Win-Rate Regression
 
-Status: verifying (correct-account live run pending)
+Status: verifying (Giant beatdown live comparison pending)
 
 ## Current Focus
 
-Targeted repairs are packaged and behaviorally verified. A comparable win-rate
-run is pending because BlueStacks switched from the reported account to a
-different low-trophy account.
+Reopened against the completed Yosssho safety-account session. Determine why
+the latest 10 completed Trophy Road battles produced five tracked wins, four
+tracked losses, and one result-navigation failure before changing strategy.
 
 ## Symptoms
 
@@ -84,3 +84,80 @@ its trophy milestone overlay blocked result lookup. Visual inspection then
 proved this session was on `Yosssho` at 60 trophies, not the intended `Yohobo`
 account previously shown at 1738 trophies. The bot was stopped immediately;
 these low-trophy wins are not used as evidence of a Yohobo win-rate recovery.
+
+## Reopened Evidence — Yosssho 10-Battle Session
+
+- Strong: the worker is idle at the configured 10-battle limit, so analysis does
+  not interrupt a live match.
+- Strong: the session from 09:29 through 10:16 contains five tracked wins, four
+  tracked losses, and one completed fight whose result was lost during a
+  post-fight restart.
+- Strong: across those ten fights, the most frequent policy output is
+  `Left-lane unknown/unknown ... holding` (433 decisions), followed by quiet
+  reserve holding (226 decisions). This is the current investigation target,
+  not yet a proven root cause.
+
+## Reopened Hypotheses
+
+1. Persistent coarse left-lane activity remains elevated after the real threat
+   has disappeared, suppressing offense for long stretches.
+2. The hand detector frequently reports no compatible affordable defender even
+   at high elixir, so the policy holds instead of cycling or counter-pushing.
+3. Defensive placement is too shallow or too late, making otherwise compatible
+   counters ineffective.
+4. Losses correlate with specific card/placement choices rather than holding;
+   aggregate hold counts alone may be misleading.
+
+## Reopened Findings
+
+- Eliminated hypothesis 1 as the primary differentiator: tracked wins held on
+  82.3% of decision frames and tracked losses on 80.3%. Reducing reserves or
+  forcing more random plays is not supported by this session.
+- Strong: the latest loss was opened as an in-game replay. On a frame visibly
+  containing the opponent's Skeleton Army, the installed KataCR v0.7.13 model
+  emitted `tesla-evolution` at 0.901 confidence for that cluster and the threat
+  layer returned `no supported enemy`. Lowering confidence exposed only a
+  0.379 `skeleton` detection with the wrong friendly `belong` value; threshold
+  tuning cannot repair the semantic error.
+- Strong: upstream KataCR documents the installed detectors as the May 2024
+  v0.7.13 weights. The live client and arena art are from 2026, so model output
+  parity does not establish current-client recognition accuracy.
+- Strong: Yosssho's only clear win condition, Giant, was played in only two of
+  the ten completed fights. Both were tracked wins. Giant was absent from all
+  four tracked losses because the policy treats Giant, Knight, and Mini P.E.K.K.A
+  as equivalent generic `bridge_line` pushes and usually selects a cheaper slot.
+- Moderate: the replay/battle log shows Yosssho is also card-level disadvantaged
+  in the latest loss. Strategy can improve decisions but cannot guarantee a high
+  ladder win rate against higher-level cards.
+
+## Selected Policy — Giant Beatdown
+
+The user selected the Giant beatdown option: prioritize Giant at high elixir,
+deploy it from the back, and reserve the first affordable ranged/air support
+card for the same lane. Knight, Mini P.E.K.K.A, and Battle Healer no longer
+initiate quiet attacks; their defensive and counter-push roles remain intact.
+The existing three-elixir quiet reserve and defense-first ordering are
+unchanged. Exact card-counter reliability remains a separate current-client
+detector/retraining track; the 2024 KataCR weights cannot be made accurate by a
+threshold-only change.
+
+## Giant Beatdown Simulation
+
+- Exhaustive: all 1,680 ordered four-card hands from Yosssho's eight-card deck
+  were evaluated at ten elixir in both early and late quiet-battle phases.
+- Giant starts in 840/1,680 hands (50.0%), exactly every hand containing Giant;
+  the prior policy started Giant in 40/1,680 early hands (2.4%) and 520/1,680
+  late hands (31.0%).
+- Quiet Knight and Mini P.E.K.K.A starts are both zero after the change.
+- For all 744 Giant-start hands containing an affordable support card, the next
+  decision supports the recorded Giant lane.
+
+## Giant Beatdown Verification
+
+- Focused policy/capability/cost/matchup/fight tests: 78 passed.
+- Full offline suite: 179 passed, 15 emulator tests deselected.
+- All pre-commit lint hooks passed.
+- Type-check exited zero with the five pre-existing Tkinter stub warnings.
+- Fresh macOS app and DMG build completed successfully.
+- Remaining gate: a new configured ten-battle Yosssho session compared with the
+  five-win/four-loss/one-unknown baseline. Do not use the main account.

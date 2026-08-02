@@ -24,6 +24,11 @@ PLAY_COORDS = {
         "left": [(115, 332)],
         "right": [(295, 336)],
     },
+    # Heavy beatdown tanks: build the push safely from the back.
+    "tank_back": {
+        "left": [(158, 444)],
+        "right": [(264, 440)],
+    },
     # Troops: bridge rush (Hog, Ram, Wall Breakers, …).
     "bridge_rush": {
         "left": [(77, 281), (113, 286), (154, 283)],
@@ -120,6 +125,10 @@ PLAY_COORDS = {
 # Includes base, Evolution, and Hero ids even before card_color_data fingerprints exist so
 # new detection work automatically picks up tuned clicks instead of the No group fallback.
 CARD_GROUPS: dict[str, list[str]] = {
+    "tank_back": [
+        "giant",
+        "hero_giant",
+    ],
     "king_lane": [
         "archer_queen",
         "electro_dragon",
@@ -145,8 +154,6 @@ CARD_GROUPS: dict[str, list[str]] = {
         "hero_balloon",
         "electro_giant",
         "elixir_golem",
-        "giant",
-        "hero_giant",
         "giant_skeleton",
         "goblin_giant",
         "evo_goblin_giant",

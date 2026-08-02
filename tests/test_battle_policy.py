@@ -141,6 +141,48 @@ def test_quiet_offense_requires_three_elixir_reserve() -> None:
     assert "3 elixir reserve" in held.reason
 
 
+def test_quiet_high_elixir_prioritizes_giant_over_support_and_generic_push() -> None:
+    giant = CardCandidate(2, "giant", "tank_back", "push", get_card_elixir_cost("giant"))
+    archers = CardCandidate(0, "archers", "back_support", "support", get_card_elixir_cost("archers"))
+    knight = CardCandidate(1, "knight", "bridge_line", "push", get_card_elixir_cost("knight"))
+    observation = _observation(archers, knight, giant, current_elixir=8, elapsed_s=45)
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.intent == "push"
+    assert decision.action.card is giant
+    assert decision.action.lane == "left"
+    assert "Giant push from the back" in decision.action.reason
+    assert decision.next_state.pending_support_lane == "left"
+
+
+def test_giant_push_is_followed_by_affordable_support_on_the_same_lane() -> None:
+    musketeer = CardCandidate(0, "musketeer", "back_support", "support", get_card_elixir_cost("musketeer"))
+    observation = _observation(musketeer, current_elixir=6, elapsed_s=46)
+    state = PolicyState(last_lane="left", pending_support_lane="left")
+
+    decision = choose_action(observation, state)
+
+    assert decision.action.intent == "support"
+    assert decision.action.card is musketeer
+    assert decision.action.lane == "left"
+    assert decision.next_state.pending_support_lane is None
+
+
+def test_quiet_state_reserves_knight_and_mini_pekka_for_defense_or_counter_push() -> None:
+    observation = _observation(
+        CardCandidate(0, "knight", "bridge_line", "push", get_card_elixir_cost("knight")),
+        CardCandidate(1, "mini_pekka", "bridge_line", "push", get_card_elixir_cost("mini_pekka")),
+        current_elixir=10,
+        elapsed_s=120,
+    )
+
+    decision = choose_action(observation, PolicyState())
+
+    assert decision.action.intent == "hold"
+    assert decision.action.card is None
+
+
 def test_pressure_selects_available_defense_on_threatened_lane() -> None:
     observation = _observation(
         _card(0, "musketeer", "support"),
@@ -762,3 +804,26 @@ def test_tactical_friendly_push_support_uses_forward_support_lane(monkeypatch) -
     fight.play_tactical_action(_Emulator(), _Logger(), False, 45, PolicyState())
 
     assert groups == ["push_support"]
+
+
+def test_tactical_giant_push_uses_back_tank_placement_group(monkeypatch) -> None:
+    giant = CardCandidate(1, "giant", "tank_back", "push", get_card_elixir_cost("giant"))
+    observation = _observation(giant, current_elixir=8, elapsed_s=45)
+    groups: list[str] = []
+    monkeypatch.setattr(fight, "capture_battle_observation", lambda emulator, elapsed_s: observation)
+    monkeypatch.setattr(
+        fight,
+        "calculate_play_coords",
+        lambda card_group, lane, elapsed_s: groups.append(card_group) or (158, 444),
+    )
+
+    fight.play_tactical_action(_Emulator(), _Logger(), False, 45, PolicyState())
+
+    assert groups == ["tank_back"]
+
+
+def test_giant_card_group_uses_deterministic_back_tank_coordinates() -> None:
+    assert cd.get_card_group("giant") == "tank_back"
+    assert cd.get_card_group("hero_giant") == "tank_back"
+    assert cd.calculate_play_coords("tank_back", "left") == (158, 444)
+    assert cd.calculate_play_coords("tank_back", "right") == (264, 440)

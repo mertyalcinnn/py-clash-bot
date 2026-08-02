@@ -29,7 +29,17 @@ EMERGENCY_DEFENSE_RESERVE = 0
 FRIENDLY_PUSH_SUPPORT_RESERVE = 2
 QUIET_OFFENSE_RESERVE = 3
 KING_PRESSURE_ELIXIR = 8
-PUSH_DEPENDENT_SUPPORT = frozenset({"battle_healer"})
+PRIMARY_WIN_CONDITION_MIN_ELIXIR = 8
+PRIMARY_WIN_CONDITIONS = frozenset({"giant", "hero_giant"})
+QUIET_OFFENSE_EXCLUDED_CARDS = frozenset(
+    {
+        "battle_healer",
+        "hero_knight",
+        "hero_mini_pekka",
+        "knight",
+        "mini_pekka",
+    },
+)
 POCKET_PRESSURE_GROUPS = frozenset({"bridge_rush"})
 
 _DEFENSE_GROUPS = frozenset(
@@ -84,6 +94,7 @@ class PolicyState:
     previous_threatened_lane: Lane | None = None
     recent_slots: tuple[int, ...] = ()
     last_lane: Lane | None = None
+    pending_support_lane: Lane | None = None
 
 
 @dataclass(frozen=True)
@@ -175,6 +186,41 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
             previous_threatened_lane=threatened_lane,
         )
 
+    if state.pending_support_lane is not None:
+        card = _choose_candidate(
+            observation.candidates,
+            ("support",),
+            state,
+            current_elixir=observation.current_elixir,
+            reserve=FRIENDLY_PUSH_SUPPORT_RESERVE,
+        )
+        if card is None:
+            return _decision(
+                BattleAction(
+                    intent="hold",
+                    card=None,
+                    lane=state.pending_support_lane,
+                    reason=(
+                        "Giant push is active but no verified support card preserves "
+                        f"the {FRIENDLY_PUSH_SUPPORT_RESERVE} elixir reserve — holding"
+                    ),
+                ),
+                state,
+                previous_threatened_lane=None,
+                pending_support_lane=state.pending_support_lane,
+            )
+        return _decision(
+            BattleAction(
+                intent="support",
+                card=card,
+                lane=state.pending_support_lane,
+                reason=f"Supporting the Giant push with {card.card_id} on the same lane",
+                forward_placement=True,
+            ),
+            state,
+            previous_threatened_lane=None,
+        )
+
     if observation.friendly_push_lane is not None and observation.friendly_push_strength > 0:
         card = _choose_candidate(
             observation.candidates,
@@ -234,6 +280,27 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
                 previous_threatened_lane=None,
             )
 
+    primary_win_condition = _choose_primary_win_condition(
+        observation.candidates,
+        state,
+        current_elixir=observation.current_elixir,
+    )
+    if primary_win_condition is not None:
+        lane = _next_quiet_lane(state)
+        if observation.destroyed_enemy_lane is not None:
+            lane = "right" if observation.destroyed_enemy_lane == "left" else "left"
+        return _decision(
+            BattleAction(
+                intent="push",
+                card=primary_win_condition,
+                lane=lane,
+                reason=f"Lane activity is quiet — starting a Giant push from the back on the {lane} lane",
+            ),
+            state,
+            previous_threatened_lane=None,
+            pending_support_lane=lane,
+        )
+
     preferred_roles: tuple[CardRole, ...]
     if observation.elapsed_s < 90:
         preferred_roles = ("support", "push")
@@ -246,7 +313,7 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
         state,
         current_elixir=observation.current_elixir,
         reserve=QUIET_OFFENSE_RESERVE,
-        excluded_card_ids=PUSH_DEPENDENT_SUPPORT,
+        excluded_card_ids=QUIET_OFFENSE_EXCLUDED_CARDS,
     )
     if card is None:
         return _decision(
@@ -316,6 +383,25 @@ def _choose_candidate(
         if matching:
             return min(matching, key=lambda card: (card.slot in state.recent_slots, card.slot))
     return None
+
+
+def _choose_primary_win_condition(
+    candidates: tuple[CardCandidate, ...],
+    state: PolicyState,
+    *,
+    current_elixir: int,
+) -> CardCandidate | None:
+    if current_elixir < PRIMARY_WIN_CONDITION_MIN_ELIXIR:
+        return None
+    matching = [
+        card
+        for card in candidates
+        if card.card_id in PRIMARY_WIN_CONDITIONS
+        and _can_spend(card, current_elixir=current_elixir, reserve=QUIET_OFFENSE_RESERVE)
+    ]
+    if not matching:
+        return None
+    return min(matching, key=lambda card: (card.slot in state.recent_slots, card.slot))
 
 
 def _choose_defensive_candidate(
@@ -399,6 +485,7 @@ def _decision(
     state: PolicyState,
     *,
     previous_threatened_lane: Lane | None,
+    pending_support_lane: Lane | None = None,
 ) -> PolicyDecision:
     recent_slots = state.recent_slots
     if action.card is not None:
@@ -409,5 +496,6 @@ def _decision(
             previous_threatened_lane=previous_threatened_lane,
             recent_slots=recent_slots,
             last_lane=action.lane or state.last_lane,
+            pending_support_lane=pending_support_lane,
         ),
     )
