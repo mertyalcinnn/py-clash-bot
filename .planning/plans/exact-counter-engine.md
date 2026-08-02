@@ -100,3 +100,5 @@ Add a deterministic hybrid counter engine for Trophy Road and Classic 1v1: prefe
   a detected ground swarm was defended with Wizard. The exact identity-specific
   reason remains deterministically covered by unit tests because that battle's
   visible body cluster did not meet the conservative card-identity threshold.
+  The full fight completed after approximately 22 card plays and the bot
+  returned to the main menu without a crash.

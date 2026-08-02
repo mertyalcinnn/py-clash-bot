@@ -53,4 +53,5 @@ verification: The exact captured popup is detected; 3/3 focused recovery tests
 and the 170-test offline suite pass; all lint/type/build gates pass. In the
 packaged live run the recovery branch tapped `(75, 368)` five times, then logged
 main-menu detection at 03:39:11, started Trophy Road at 03:39:17, and detected
-the live battle at 03:39:27.
+the live battle at 03:39:27. The fight completed at 03:42:27 after about 22
+card plays and returned to the main menu at 03:42:45 without a crash.
