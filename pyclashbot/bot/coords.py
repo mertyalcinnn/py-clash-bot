@@ -116,6 +116,14 @@ CLAN_CHAT_TO_SOCIAL_COORD = (219, 605)
 # Close button on the clan voyage popup that can block the main menu.
 CLAN_VOYAGE_CLOSE_BUTTON_COORDS = [210, 600]
 
+# --- Connection recovery ---
+# Clash's blocking "Connection lost" prompt is a dark 366x158 modal with a
+# pale-blue action label.  The label text is localized, so state detection uses
+# geometry/color density and this coordinate targets the action itself.
+CONNECTION_RELOAD_MODAL_LTRB = (26, 237, 392, 395)
+CONNECTION_RELOAD_LABEL_LTRB = (35, 350, 130, 385)
+CONNECTION_RELOAD_BUTTON_COORDS = (75, 368)
+
 # --- War page ---
 # War sits as a tab inside the Social hub (top row, x=210 y=105).
 WAR_TAB_FROM_SOCIAL_COORD = (210, 105)

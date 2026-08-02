@@ -8,8 +8,12 @@ import time
 from contextlib import suppress
 from os.path import normpath
 
-from pyclashbot.bot.coords import CLAN_VOYAGE_CLOSE_BUTTON_COORDS
-from pyclashbot.bot.state_detect import check_if_on_clan_voyage, check_if_on_clash_main_menu
+from pyclashbot.bot.coords import CLAN_VOYAGE_CLOSE_BUTTON_COORDS, CONNECTION_RELOAD_BUTTON_COORDS
+from pyclashbot.bot.state_detect import (
+    check_if_connection_reload_prompt,
+    check_if_on_clan_voyage,
+    check_if_on_clash_main_menu,
+)
 from pyclashbot.emulators.adb_base import AdbBasedController
 from pyclashbot.emulators.base import CLASH_ROYALE_PACKAGE, EmulatorNotReadyError
 from pyclashbot.utils.platform import Platform, is_macos
@@ -658,7 +662,13 @@ class BlueStacksEmulatorController(AdbBasedController):
                 self.click(*CLAN_VOYAGE_CLOSE_BUTTON_COORDS)
                 time.sleep(2)
                 continue
+            if check_if_connection_reload_prompt(self):
+                self.logger.change_status("Reloading Clash Royale after a connection interruption")
+                self.click(*CONNECTION_RELOAD_BUTTON_COORDS)
+                time.sleep(4)
+                continue
             self.click(35, 405)  # Use inherited click
+            time.sleep(1)
 
         self.logger.change_status("Timeout waiting for Clash Royale main menu")
         raise EmulatorNotReadyError("BlueStacks 5 restart() timed out waiting for the Clash Royale main menu")

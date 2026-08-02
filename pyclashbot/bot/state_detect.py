@@ -10,7 +10,11 @@ This module is a leaf: the only pyclashbot.bot module it imports from is
 
 import numpy
 
-from pyclashbot.bot.coords import MORE_CLAN_CHAT_CARD_OPTIONS_SUBCROP
+from pyclashbot.bot.coords import (
+    CONNECTION_RELOAD_LABEL_LTRB,
+    CONNECTION_RELOAD_MODAL_LTRB,
+    MORE_CLAN_CHAT_CARD_OPTIONS_SUBCROP,
+)
 from pyclashbot.detection.image_rec import (
     all_pixels_are_equal,
     check_line_for_color,
@@ -215,6 +219,34 @@ def check_pixels_for_win_in_battle_log(emulator) -> bool:
 
 
 # ===== Clash main menu =================================================
+
+
+def check_if_connection_reload_prompt(emulator) -> bool:
+    """Detect Clash's blocking connection-reload modal without OCR.
+
+    The action label is localized, but the modal geometry and pale-blue action
+    color are stable at the bot's enforced 419x633 resolution. Screenshots are
+    BGR, as documented by the emulator adapter contract.
+    """
+    image = emulator.screenshot()
+    if not isinstance(image, numpy.ndarray) or image.ndim != 3:
+        return False
+
+    modal_left, modal_top, modal_right, modal_bottom = CONNECTION_RELOAD_MODAL_LTRB
+    label_left, label_top, label_right, label_bottom = CONNECTION_RELOAD_LABEL_LTRB
+    if image.shape[0] < modal_bottom or image.shape[1] < modal_right:
+        return False
+
+    modal = image[modal_top:modal_bottom, modal_left:modal_right].astype(numpy.int16)
+    expected_background = numpy.array([30, 28, 26], dtype=numpy.int16)
+    dark_background = numpy.all(numpy.abs(modal - expected_background) <= 12, axis=2)
+
+    label = image[label_top:label_bottom, label_left:label_right]
+    pale_blue_action = (
+        (label[..., 0] >= 190) & (label[..., 1] >= 175) & (label[..., 2] >= 145) & (label[..., 0] >= label[..., 2])
+    )
+
+    return bool(dark_background.mean() >= 0.75 and pale_blue_action.sum() >= 40)
 
 
 def check_if_on_clash_main_menu(emulator) -> bool:
