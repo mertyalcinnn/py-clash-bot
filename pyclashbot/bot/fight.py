@@ -449,7 +449,14 @@ def play_tactical_action(
         logger.change_status("Tactical decision selected an invalid hand slot — holding")
         return None
 
-    play_coord = calculate_play_coords(action.card.card_group, action.lane, elapsed_s)
+    placement_group = action.card.card_group
+    if action.advanced_placement:
+        placement_group = "opened_lane_pressure"
+    elif action.intent == "defend" and action.target_position is None and action.card.card_group != "defense_building":
+        placement_group = "defensive_lane"
+    elif action.forward_placement:
+        placement_group = "push_support"
+    play_coord = action.target_position or calculate_play_coords(placement_group, action.lane, elapsed_s)
     if play_coord is None:
         logger.change_status(f"No legal placement found for {action.card.card_id} — holding")
         return None

@@ -182,6 +182,7 @@ class LaneThreat:
     archetype: ThreatArchetype = "unknown"
     enemy_card_id: str | None = None
     unit_label: str | None = None
+    target_position: tuple[int, int] | None = None
 
     @classmethod
     def unknown(cls, reason: str) -> Self:
@@ -323,6 +324,10 @@ class ThreatDetector:
                 archetype=profile.archetype,
                 enemy_card_id=profile.enemy_card_id if kind != "mixed" else None,
                 unit_label=detection.label,
+                target_position=(
+                    round((detection.box[0] + detection.box[2]) / 2),
+                    round((detection.box[1] + detection.box[3]) / 2),
+                ),
             ),
             priority=profile.priority,
         )

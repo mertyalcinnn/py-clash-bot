@@ -9,8 +9,10 @@ from pyclashbot.bot.card_costs import get_card_elixir_cost
 from pyclashbot.bot.coords import CHAMPION_ABILITY_DISMISS_COORD
 from pyclashbot.bot.state_detect import count_elixir_in_frame
 from pyclashbot.bot.threat_detection import ThreatDetector
+from pyclashbot.bot.tower_detection import EnemyTowerTracker
 
 THREAT_DETECTOR = ThreatDetector.from_environment()
+ENEMY_TOWER_TRACKER = EnemyTowerTracker()
 
 # Placement profiles: where on screen to tap (left/right), not card role in battle.
 # Shared arena zones use zone_* keys; card-named keys stay when only that card (or its evo) uses the region.
@@ -26,6 +28,19 @@ PLAY_COORDS = {
     "bridge_rush": {
         "left": [(77, 281), (113, 286), (154, 283)],
         "right": [(257, 283), (300, 284), (353, 283)],
+    },
+    # Troops: enemy-side pocket unlocked after that princess tower is destroyed.
+    "opened_lane_pressure": {
+        "left": [(104, 252)],
+        "right": [(315, 252)],
+    },
+    "defensive_lane": {
+        "left": [(135, 345)],
+        "right": [(282, 345)],
+    },
+    "push_support": {
+        "left": [(130, 350)],
+        "right": [(289, 350)],
     },
     # Troops/buildings: back field support (swarms, spawners, ranged support).
     "back_support": {
@@ -11780,6 +11795,7 @@ def create_default_bridge_iar(emulator):
     global bridge_iar
     bridge_iar = emulator.screenshot()
     THREAT_DETECTOR.reset()
+    ENEMY_TOWER_TRACKER.reset(bridge_iar)
 
 
 bridge_pixel = [[100, 200], [275, 200]]
@@ -11828,6 +11844,7 @@ def capture_battle_observation(emulator, elapsed_s: float) -> BattleObservation:
 
     left_activity, right_activity = get_lane_activity()
     threat_observation = THREAT_DETECTOR.detect(battle_iar)
+    destroyed_enemy_lane = ENEMY_TOWER_TRACKER.observe(battle_iar)
     left_confirmed = threat_observation.left.kind != "unknown"
     right_confirmed = threat_observation.right.kind != "unknown"
     detected_threat_lane: Lane | None = None
@@ -11867,6 +11884,8 @@ def capture_battle_observation(emulator, elapsed_s: float) -> BattleObservation:
         current_elixir=current_elixir,
         friendly_push_lane=friendly_push_lane,
         friendly_push_strength=friendly_push_strength if friendly_push_lane is not None else 0,
+        threat_target_position=lane_threat.target_position if lane_threat is not None else None,
+        destroyed_enemy_lane=destroyed_enemy_lane,
     )
 
 

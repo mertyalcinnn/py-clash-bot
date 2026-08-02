@@ -28,6 +28,8 @@ RECENT_SLOT_LIMIT = 3
 EMERGENCY_DEFENSE_RESERVE = 0
 FRIENDLY_PUSH_SUPPORT_RESERVE = 2
 QUIET_OFFENSE_RESERVE = 3
+KING_PRESSURE_ELIXIR = 8
+PUSH_DEPENDENT_SUPPORT = frozenset({"battle_healer"})
 
 _DEFENSE_GROUPS = frozenset(
     {
@@ -41,6 +43,7 @@ _DEFENSE_GROUPS = frozenset(
     },
 )
 _SUPPORT_GROUPS = frozenset({"back_support", "king_lane", "princess"})
+_SPELL_GROUPS = frozenset({"center_spell", "lane_spell", "large_spell", "reactive_spell", "tornado", "rocket"})
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,8 @@ class BattleObservation:
     current_elixir: int = 10
     friendly_push_lane: Lane | None = None
     friendly_push_strength: int = 0
+    threat_target_position: tuple[int, int] | None = None
+    destroyed_enemy_lane: Lane | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +93,9 @@ class BattleAction:
     card: CardCandidate | None
     lane: Lane | None
     reason: str
+    target_position: tuple[int, int] | None = None
+    advanced_placement: bool = False
+    forward_placement: bool = False
 
 
 @dataclass(frozen=True)
@@ -131,6 +139,7 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
             threat_archetype,
             state,
             observation.current_elixir,
+            observation.threat_target_position,
         )
         if card is None:
             return _decision(
@@ -156,6 +165,7 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
                     f"Defending elevated {threat_kind}/{threat_archetype} activity on the "
                     f"{threatened_lane} lane with {card.card_id}"
                 ),
+                target_position=(observation.threat_target_position if card.card_group in _SPELL_GROUPS else None),
             ),
             state,
             previous_threatened_lane=threatened_lane,
@@ -192,6 +202,7 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
                     f"Supporting the friendly {observation.friendly_push_lane}-lane push "
                     f"with {card.card_id} while preserving {FRIENDLY_PUSH_SUPPORT_RESERVE} elixir"
                 ),
+                forward_placement=True,
             ),
             state,
             previous_threatened_lane=None,
@@ -231,6 +242,7 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
         state,
         current_elixir=observation.current_elixir,
         reserve=QUIET_OFFENSE_RESERVE,
+        excluded_card_ids=PUSH_DEPENDENT_SUPPORT,
     )
     if card is None:
         return _decision(
@@ -248,6 +260,13 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
         )
 
     lane = _next_quiet_lane(state)
+    advanced_placement = False
+    if observation.destroyed_enemy_lane is not None:
+        if observation.current_elixir >= KING_PRESSURE_ELIXIR:
+            lane = observation.destroyed_enemy_lane
+            advanced_placement = True
+        else:
+            lane = "right" if observation.destroyed_enemy_lane == "left" else "left"
     chosen_intent: Intent = "support" if card.role == "support" else "push"
     return _decision(
         BattleAction(
@@ -255,6 +274,7 @@ def choose_action(observation: BattleObservation, state: PolicyState) -> PolicyD
             card=card,
             lane=lane,
             reason=f"Lane activity is quiet — {chosen_intent.replace('_', ' ')} with {card.card_id}",
+            advanced_placement=advanced_placement,
         ),
         state,
         previous_threatened_lane=None,
@@ -279,12 +299,15 @@ def _choose_candidate(
     *,
     current_elixir: int,
     reserve: int,
+    excluded_card_ids: frozenset[str] = frozenset(),
 ) -> CardCandidate | None:
     for role in roles:
         matching = [
             card
             for card in candidates
-            if card.role == role and _can_spend(card, current_elixir=current_elixir, reserve=reserve)
+            if card.role == role
+            and card.card_id not in excluded_card_ids
+            and _can_spend(card, current_elixir=current_elixir, reserve=reserve)
         ]
         if matching:
             return min(matching, key=lambda card: (card.slot in state.recent_slots, card.slot))
@@ -297,11 +320,14 @@ def _choose_defensive_candidate(
     threat_archetype: ThreatArchetype,
     state: PolicyState,
     current_elixir: int,
+    threat_target_position: tuple[int, int] | None,
 ) -> CardCandidate | None:
     compatible: list[CardCandidate] = []
     for card in candidates:
         capabilities = get_card_capabilities(card.card_id)
         if not _can_spend(card, current_elixir=current_elixir, reserve=EMERGENCY_DEFENSE_RESERVE):
+            continue
+        if card.card_group in _SPELL_GROUPS and threat_target_position is None:
             continue
         if not capabilities.defensive:
             continue
@@ -309,7 +335,9 @@ def _choose_defensive_candidate(
             continue
         if threat_kind == "ground" and not capabilities.targets_ground:
             continue
-        if threat_kind in ("mixed", "unknown") and not (capabilities.targets_air and capabilities.targets_ground):
+        if threat_kind == "mixed" and not (capabilities.targets_air and capabilities.targets_ground):
+            continue
+        if threat_kind == "unknown" and not capabilities.targets_ground:
             continue
         compatible.append(card)
 

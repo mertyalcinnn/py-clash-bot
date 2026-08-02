@@ -52,6 +52,7 @@ def test_exact_enemy_card_requires_two_of_three_frames() -> None:
         archetype="air_tank",
         enemy_card_id="balloon",
         unit_label="balloon",
+        target_position=(100, 300),
     )
     assert second.right == LaneThreat.unknown("no supported enemy")
 
