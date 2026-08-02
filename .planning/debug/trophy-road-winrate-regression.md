@@ -1,6 +1,6 @@
 # Trophy Road Win-Rate Regression
 
-Status: verifying (Giant beatdown live comparison pending)
+Status: blocked (Giant behavior verified; current-client detector required)
 
 ## Current Focus
 
@@ -159,5 +159,32 @@ threshold-only change.
 - All pre-commit lint hooks passed.
 - Type-check exited zero with the five pre-existing Tkinter stub warnings.
 - Fresh macOS app and DMG build completed successfully.
-- Remaining gate: a new configured ten-battle Yosssho session compared with the
-  five-win/four-loss/one-unknown baseline. Do not use the main account.
+- Live gate completed on Yosssho only; the main account was not used.
+
+## Giant Beatdown Live Result — Yosssho
+
+- All ten Trophy Road results were tracked: four wins and six losses. This did
+  not improve on the five-win/four-loss/one-unknown baseline and must not be
+  presented as a win-rate recovery.
+- The account moved from 385 to 419 trophies despite the 4/6 record. The fixed
+  ten-battle limit fired only after the final result/cleanup state and the bot
+  returned to Idle.
+- The policy started nine Giant pushes and completed six explicit same-lane
+  support actions. Giant was present in seven matches: four wins and three
+  losses. The three matches with no Giant start were all losses.
+- Completed same-lane support alone did not separate outcomes: three supported
+  matches won and three lost. Giant priority is directionally useful, but it is
+  not sufficient to repair overall play quality.
+- Persistent `unknown/unknown` threat periods recurred across the live run and
+  repeatedly interrupted Giant support or prevented a Giant window entirely.
+  This agrees with the replay proof that the May 2024 KataCR model semantically
+  misclassifies current-client units; changing policy thresholds again would
+  hide rather than fix that defect.
+
+## Remaining Blocker
+
+A current-client troop detector (updated weights or a locally retrained model
+with current arena/card captures) must replace the stale KataCR dependency
+before exact counter selection and attack/defense timing can be claimed as
+reliable. The Giant beatdown behavior is implemented and verified, but the live
+win-rate acceptance oracle failed.
